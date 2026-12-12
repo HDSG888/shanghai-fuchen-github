@@ -1,0 +1,3281 @@
+'use strict';
+
+(function () {
+  const D = window.MG_DATA;
+  let BOARD = D.BOARD;
+  const BOARD_PRESETS = D.BOARD_PRESETS;
+  const PLAYER_ICONS = D.PLAYER_ICONS;
+  const GROUPS = D.GROUPS;
+  const GROUP_ORDER = D.GROUP_ORDER;
+  const RENT_MULTIPLIERS = D.RENT_MULTIPLIERS;
+  const STATION_RENTS = D.STATION_RENTS;
+  const LEVEL_NAMES = D.LEVEL_NAMES;
+  const JAIL_BAIL = D.JAIL_BAIL;
+  const GO_BONUS = D.GO_BONUS;
+  const AUCTION_MIN = D.AUCTION_MIN;
+  const AUCTION_STEP = D.AUCTION_STEP;
+  const UTILITY_INCOME = D.UTILITY_INCOME;
+  const BANK_MIN_LOAN = D.BANK_MIN_LOAN;
+  const BANK_STEP = D.BANK_STEP;
+  const BANK_RESERVE_MIN = D.BANK_RESERVE_MIN;
+  const BANK_RESERVE_MAX = D.BANK_RESERVE_MAX;
+  const BANK_RESERVE_STEP = D.BANK_RESERVE_STEP;
+  const SESSION_KEY = 'shanghai_fuchen.session.v1';
+  const NAME_KEY = 'shanghai_fuchen.name.v1';
+  const SOUND_KEY = 'shanghai_fuchen.sound.v1';
+  const THEME_KEY = 'shanghai_fuchen.theme.v1';
+  const CONTRAST_KEY = 'shanghai_fuchen.contrast.v1';
+  const THEMES = [
+    { id: 'daylight', name: '雾白石墨', en: 'DAYLIGHT', desc: '冷雾白 · 石墨棋框 · 苹果浅色', colors: ['#eef2f7', '#1b2025', '#c39a55', '#f8f5ee'] },
+    { id: 'midnight', name: '午夜蓝金', en: 'MIDNIGHT', desc: '深海蓝 · 烟熏玻璃 · 香槟金', colors: ['#07131f', '#0e2233', '#d6b46a', '#f6eedb'] },
+    { id: 'atelier', name: '暖沙石墨', en: 'ATELIER', desc: '炭黑 · 暖沙玻璃 · 铜金', colors: ['#171512', '#2b241c', '#c08a56', '#f3e8d6'] },
+    { id: 'paper', name: '东方纸本', en: 'PAPER', desc: '宣纸米白 · 墨黑 · 朱砂', colors: ['#f4efe5', '#1c1e1b', '#b45f49', '#fbf7ec'] },
+    { id: 'crystal', name: '全透冰蓝', en: 'CLEAR AZURE', desc: '高透玻璃 · 淡蓝与白 · 光感折射', colors: ['#e9f7ff', '#9ed4ec', '#ffffff', '#4e93b8'], special: true }
+  ];
+
+  const $ = (selector, root) => (root || document).querySelector(selector);
+  const $$ = (selector, root) => Array.from((root || document).querySelectorAll(selector));
+
+  const ui = {
+    state: null,
+    meId: null,
+    session: null,
+    connected: false,
+    hadConnection: false,
+    busy: false,
+    tab: 'log',
+    manualModal: null,
+    modalSig: '',
+    rolling: false,
+    rollingTimer: null,
+    gameoverDismissed: false,
+    lastTradeId: null,
+    forceModal: false,
+    sound: true,
+    tradeTargetId: null,
+    bankruptConfirm: false,
+    reconnectTimer: null,
+    shareBase: window.location.origin,
+    focus: false,
+    boardScale: 1,
+    bankMode: 'deposit',
+    lastLogId: 0,
+    theme: 'daylight',
+    themeOpen: false,
+    highContrast: false
+  };
+
+  let eventSource = null;
+  let audioContext = null;
+
+  /* ------------------------------------------------------------------ */
+  /* 基础工具                                                           */
+  /* ------------------------------------------------------------------ */
+
+  function esc(value) {
+    return String(value == null ? '' : value).replace(/[&<>"']/g, (ch) => ({
+      '&': '&amp;',
+      '<': '&lt;',
+      '>': '&gt;',
+      '"': '&quot;',
+      "'": '&#39;'
+    }[ch]));
+  }
+
+  function money(value) {
+    const n = Math.round(Number(value) || 0);
+    return `¥${n.toLocaleString('zh-CN')}`;
+  }
+
+  function compactMoney(value) {
+    const n = Math.round(Number(value) || 0);
+    if (n >= 100000) return `¥${(n / 10000).toFixed(1)}万`;
+    return `¥${n.toLocaleString('zh-CN')}`;
+  }
+
+  function pct(value) {
+    const n = Number(value) || 0;
+    return `${(n * 100).toFixed(2).replace(/\.?0+$/, '')}%`;
+  }
+
+  function timeText(ts) {
+    try {
+      return new Date(ts).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
+    } catch (err) {
+      return '';
+    }
+  }
+
+  function loadJSON(key) {
+    try {
+      const raw = localStorage.getItem(key);
+      return raw ? JSON.parse(raw) : null;
+    } catch (err) {
+      return null;
+    }
+  }
+
+  function saveJSON(key, value) {
+    try {
+      localStorage.setItem(key, JSON.stringify(value));
+    } catch (err) {
+      /* 隐私模式忽略 */
+    }
+  }
+
+  function removeKey(key) {
+    try {
+      localStorage.removeItem(key);
+    } catch (err) {
+      /* ignore */
+    }
+  }
+
+  function getState() {
+    return ui.state;
+  }
+
+  function me() {
+    if (!ui.state) return null;
+    return ui.state.players.find((p) => p.id === ui.meId) || null;
+  }
+
+  function playerById(id) {
+    if (!ui.state) return null;
+    return ui.state.players.find((p) => p.id === id) || null;
+  }
+
+  function currentPlayer() {
+    const s = ui.state;
+    if (!s || !s.game) return null;
+    return playerById(s.game.turn.playerId);
+  }
+
+  function isMyTurn() {
+    return Boolean(ui.state && ui.state.game && ui.state.game.phase !== 'ended' && ui.state.game.turn.playerId === ui.meId);
+  }
+
+  function setActiveBoard(size) {
+    BOARD = D.BOARDS[size] || D.BOARD;
+  }
+
+  function tileAt(index) {
+    return BOARD[index] || null;
+  }
+
+  function groupFor(tile) {
+    if (!tile || !tile.group) return null;
+    if (tile.type === 'station') return { name: '车站', color: '#56616b' };
+    if (tile.type === 'utility') return { name: '公用事业', color: '#697f86' };
+    return GROUPS[tile.group] || null;
+  }
+
+  function ownedProps(playerId) {
+    const s = ui.state;
+    if (!s || !s.game) return [];
+    return BOARD.filter((tile) => {
+      if (!['property', 'station', 'utility'].includes(tile.type)) return false;
+      const prop = s.game.properties[tile.i];
+      return prop && prop.ownerId === playerId;
+    });
+  }
+
+  function buildingLevels(playerId) {
+    const s = ui.state;
+    if (!s || !s.game) return 0;
+    return Object.keys(s.game.properties).reduce((sum, key) => {
+      const prop = s.game.properties[key];
+      if (prop.ownerId !== playerId) return sum;
+      return sum + (prop.level || 0);
+    }, 0);
+  }
+
+  function formatGroupName(tile) {
+    if (!tile) return '';
+    if (tile.type === 'station') return '交通枢纽';
+    if (tile.type === 'utility') return '公用事业';
+    return GROUPS[tile.group] ? GROUPS[tile.group].name : '';
+  }
+
+  function currentTurnLabel() {
+    const s = ui.state;
+    if (!s || !s.game) return '';
+    const p = currentPlayer();
+    return p ? p.name : '';
+  }
+
+  function isNormalPhase(game) {
+    return game && (game.phase === 'awaitRoll' || game.phase === 'awaitEnd') && !game.pending && !game.auction;
+  }
+
+  function phaseLabel(game) {
+    if (!game) return '';
+    if (game.phase === 'ended') return '已结束';
+    if (game.phase === 'purchase') return '购买决策';
+    if (game.phase === 'upgrade') return '地产加盖';
+    if (game.phase === 'card') return '抽取卡牌';
+    if (game.phase === 'debt') return '债务处理';
+    if (game.phase === 'auction') return '拍卖中';
+    if (game.phase === 'awaitRoll') return game.turn.hasRolled ? '可再行动' : '等待掷骰';
+    if (game.phase === 'awaitEnd') return '等待结束回合';
+    return game.phase;
+  }
+
+  function saveSession(code, token, playerId) {
+    ui.session = { code, token, playerId };
+    saveJSON(SESSION_KEY, ui.session);
+  }
+
+  function clearSession() {
+    ui.session = null;
+    removeKey(SESSION_KEY);
+    if (eventSource) {
+      eventSource.close();
+      eventSource = null;
+    }
+    ui.connected = false;
+  }
+
+  function cleanRoomCode(value) {
+    return String(value || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+  }
+
+  function toast(message, type, ms) {
+    const host = $('#toastHost');
+    if (!host) return;
+    const node = document.createElement('div');
+    node.className = `toast ${type || ''}`;
+    const icon = type === 'error' ? '!' : type === 'success' ? '✓' : '·';
+    node.innerHTML = `<span class="toast-icon">${icon}</span><span>${esc(message)}</span>`;
+    host.appendChild(node);
+    setTimeout(() => {
+      node.style.opacity = '0';
+      node.style.transform = 'translateY(6px)';
+      node.style.transition = 'opacity .2s, transform .2s';
+      setTimeout(() => node.remove(), 220);
+    }, ms || 3200);
+  }
+
+  function setLandingError(message) {
+    const node = $('#landingError');
+    if (node) node.textContent = message || '';
+  }
+
+  let confirmTimer = null;
+  let activeConfirm = null;
+
+  function closeConfirm() {
+    if (confirmTimer) {
+      clearInterval(confirmTimer);
+      confirmTimer = null;
+    }
+    activeConfirm = null;
+    const root = $('#confirmRoot');
+    if (root) root.innerHTML = '';
+  }
+
+  function openConfirm(config) {
+    closeConfirm();
+    activeConfirm = config;
+    const root = $('#confirmRoot');
+    if (!root) return;
+    root.innerHTML = `
+      <div class="confirm-backdrop">
+        <div class="confirm-card ${config.tone === 'danger' ? 'danger' : ''}" role="dialog" aria-modal="true" aria-label="${esc(config.title)}">
+          <p class="confirm-eyebrow">${esc(config.eyebrow || 'PLEASE CONFIRM')}</p>
+          <h3>${esc(config.title)}</h3>
+          <p class="confirm-message">${esc(config.message)}</p>
+          <div class="confirm-actions">
+            <button class="btn btn-ghost" type="button" data-confirm-cancel>取消</button>
+            <button class="btn btn-danger" type="button" data-confirm-ok disabled></button>
+          </div>
+          <p class="confirm-hint">确认按钮将在 2 秒后可用</p>
+        </div>
+      </div>`;
+    const ok = root.querySelector('[data-confirm-ok]');
+    const cancel = root.querySelector('[data-confirm-cancel]');
+    const backdrop = root.querySelector('.confirm-backdrop');
+    const label = config.label || '确认';
+    const deadline = Date.now() + 2000;
+    const tick = () => {
+      const left = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+      ok.disabled = left > 0;
+      ok.textContent = left > 0 ? `${label} (${left}s)` : label;
+      if (left <= 0 && confirmTimer) {
+        clearInterval(confirmTimer);
+        confirmTimer = null;
+      }
+    };
+    tick();
+    confirmTimer = setInterval(tick, 100);
+    cancel.addEventListener('click', closeConfirm);
+    backdrop.addEventListener('click', (event) => {
+      if (event.target === backdrop) closeConfirm();
+    });
+    ok.addEventListener('click', () => {
+      if (ok.disabled || !activeConfirm) return;
+      const action = activeConfirm.onConfirm;
+      closeConfirm();
+      action();
+    });
+  }
+
+  function applyTheme(themeId, persist) {
+    const valid = THEMES.some((theme) => theme.id === themeId) ? themeId : 'daylight';
+    ui.theme = valid;
+    document.documentElement.dataset.theme = valid;
+    document.documentElement.style.colorScheme = 'light';
+    if (persist) saveJSON(THEME_KEY, valid);
+    renderThemePanel();
+  }
+
+  function applyContrast(enabled, persist) {
+    ui.highContrast = Boolean(enabled);
+    document.documentElement.dataset.contrast = ui.highContrast ? 'high' : 'normal';
+    if (persist) saveJSON(CONTRAST_KEY, ui.highContrast);
+    renderThemePanel();
+  }
+
+  function renderThemePanel() {
+    const panel = $('#themePanel');
+    if (!panel) return;
+    panel.hidden = !ui.themeOpen;
+    if (!ui.themeOpen) return;
+    panel.innerHTML = `
+      <div class="theme-panel-head">
+        <div><b>界面主题</b><small>只改变你的屏幕，不影响其他玩家</small></div>
+        <button class="theme-close" type="button" data-act="closeTheme" aria-label="关闭主题面板">×</button>
+      </div>
+      <div class="theme-grid">
+        ${THEMES.map((theme) => `
+          <button class="theme-card ${theme.special ? 'special' : ''} ${ui.theme === theme.id ? 'active' : ''}" type="button" data-act="themeChoice" data-theme="${theme.id}" style="--p1:${theme.colors[0]};--p2:${theme.colors[1]};--p3:${theme.colors[2]};--p4:${theme.colors[3]}">
+            <span class="theme-preview"><i></i><i></i><i></i></span>
+            <span class="theme-card-copy"><b>${theme.name}</b><small>${theme.en}${theme.special ? ' · SPECIAL' : ''}</small><em>${theme.desc}</em></span>
+          </button>`).join('')}
+      </div>
+      <button class="contrast-toggle ${ui.highContrast ? 'on' : ''}" type="button" data-act="contrast">高对比模式：${ui.highContrast ? '开' : '关'}</button>
+      <p class="theme-panel-note">主题保存在本机浏览器中，刷新后仍然保留。当前玩家：${esc(me() ? me().name : '未入座')}</p>`;
+  }
+
+  function showScreen(name) {
+    const landing = $('#landing');
+    const lobby = $('#lobby');
+    const game = $('#game');
+    landing.hidden = name !== 'landing';
+    lobby.hidden = name !== 'lobby';
+    game.hidden = name !== 'game';
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* 音效                                                               */
+  /* ------------------------------------------------------------------ */
+
+  function ensureAudio() {
+    if (!ui.sound) return null;
+    if (!audioContext) {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return null;
+      try {
+        audioContext = new Ctx();
+      } catch (err) {
+        return null;
+      }
+    }
+    if (audioContext.state === 'suspended') audioContext.resume().catch(() => {});
+    return audioContext;
+  }
+
+  function tone(freq, duration, type, volume, delay, endFreq) {
+    const ctx = ensureAudio();
+    if (!ctx) return;
+    const start = ctx.currentTime + (delay || 0);
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = type || 'sine';
+    osc.frequency.setValueAtTime(freq, start);
+    if (endFreq) osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), start + duration);
+    gain.gain.setValueAtTime(0.0001, start);
+    gain.gain.exponentialRampToValueAtTime(volume || 0.03, start + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(start);
+    osc.stop(start + duration + 0.03);
+  }
+
+  function noise(duration, volume, delay, filterType, frequency) {
+    const ctx = ensureAudio();
+    if (!ctx) return;
+    const length = Math.max(1, Math.floor(ctx.sampleRate * duration));
+    const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < length; i += 1) {
+      const envelope = 1 - i / length;
+      data[i] = (Math.random() * 2 - 1) * envelope * envelope;
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+    const filter = ctx.createBiquadFilter();
+    filter.type = filterType || 'lowpass';
+    filter.frequency.setValueAtTime(frequency || 1000, ctx.currentTime);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(volume || 0.018, ctx.currentTime);
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    src.start(ctx.currentTime + (delay || 0));
+  }
+
+  function sfx(name) {
+    if (!ui.sound) return;
+    if (name === 'click') {
+      tone(620, 0.04, 'triangle', 0.012);
+      tone(880, 0.035, 'sine', 0.007, 0.018);
+    } else if (name === 'dice') {
+      noise(0.22, 0.022, 0, 'bandpass', 850);
+      tone(250, 0.04, 'square', 0.018, 0.02);
+      tone(320, 0.04, 'square', 0.016, 0.09);
+      tone(210, 0.05, 'square', 0.018, 0.17);
+    } else if (name === 'coin' || name === 'rent') {
+      tone(1046, 0.06, 'sine', 0.02);
+      tone(1568, 0.09, 'sine', 0.016, 0.045);
+      tone(2093, 0.08, 'sine', 0.008, 0.09);
+    } else if (name === 'tax') {
+      tone(740, 0.08, 'triangle', 0.018);
+      tone(520, 0.1, 'triangle', 0.016, 0.06);
+    } else if (name === 'buy') {
+      noise(0.08, 0.012, 0, 'highpass', 1600);
+      tone(1174, 0.07, 'sine', 0.019);
+      tone(1760, 0.1, 'sine', 0.014, 0.06);
+      tone(880, 0.08, 'triangle', 0.012, 0.13);
+    } else if (name === 'build') {
+      noise(0.12, 0.028, 0, 'lowpass', 520);
+      tone(130, 0.09, 'sine', 0.03, 0.02, 82);
+      noise(0.09, 0.02, 0.11, 'bandpass', 900);
+      tone(196, 0.08, 'triangle', 0.018, 0.13);
+    } else if (name === 'gavel') {
+      noise(0.1, 0.03, 0, 'lowpass', 360);
+      tone(82, 0.16, 'sine', 0.035, 0.01, 54);
+      tone(160, 0.07, 'square', 0.01, 0.02);
+    } else if (name === 'card') {
+      noise(0.2, 0.014, 0, 'highpass', 1200);
+      tone(520, 0.1, 'triangle', 0.017);
+      tone(780, 0.12, 'triangle', 0.014, 0.07);
+    } else if (name === 'trade') {
+      tone(392, 0.1, 'triangle', 0.018);
+      tone(523, 0.12, 'triangle', 0.018, 0.11);
+      tone(784, 0.1, 'sine', 0.012, 0.21);
+    } else if (name === 'bank') {
+      tone(880, 0.07, 'sine', 0.018);
+      tone(1174, 0.07, 'sine', 0.017, 0.07);
+      tone(1568, 0.12, 'sine', 0.014, 0.14);
+    } else if (name === 'jail') {
+      noise(0.18, 0.018, 0, 'bandpass', 1600);
+      tone(110, 0.24, 'square', 0.02, 0.02, 78);
+      tone(70, 0.22, 'sawtooth', 0.012, 0.14);
+    } else if (name === 'utility') {
+      tone(88, 0.35, 'sawtooth', 0.01);
+      tone(176, 0.3, 'sine', 0.008, 0.02);
+      tone(352, 0.2, 'sine', 0.006, 0.06);
+    } else if (name === 'turn') {
+      tone(523, 0.1, 'sine', 0.017);
+      tone(659, 0.12, 'sine', 0.015, 0.09);
+      tone(784, 0.16, 'sine', 0.012, 0.18);
+    } else if (name === 'win') {
+      [523, 659, 784, 1047, 1319].forEach((f, i) => tone(f, 0.3, 'triangle', 0.026, i * 0.12));
+      noise(0.5, 0.012, 0.1, 'highpass', 2500);
+    } else if (name === 'error') {
+      tone(190, 0.16, 'sawtooth', 0.022);
+      tone(135, 0.2, 'sawtooth', 0.02, 0.11);
+    }
+  }
+
+  const LOG_SOUNDS = {
+    buy: 'buy',
+    rent: 'rent',
+    tax: 'tax',
+    pot: 'coin',
+    money: 'coin',
+    build: 'build',
+    auction: 'gavel',
+    trade: 'trade',
+    bank: 'bank',
+    jail: 'jail',
+    utility: 'utility',
+    card: 'card',
+    mortgage: 'coin',
+    win: 'win',
+    danger: 'error'
+  };
+
+  /* ------------------------------------------------------------------ */
+  /* 网络                                                               */
+  /* ------------------------------------------------------------------ */
+
+  async function api(path, payload) {
+    const res = await fetch(path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload || {})
+    });
+    let data = {};
+    try {
+      data = await res.json();
+    } catch (err) {
+      data = {};
+    }
+    if (!res.ok || data.ok === false) {
+      const error = new Error(data.error || `请求失败（${res.status}）`);
+      error.code = data.code || 'HTTP';
+      error.status = res.status;
+      throw error;
+    }
+    return data;
+  }
+
+  function connectStream() {
+    if (!ui.session) return;
+    if (eventSource) eventSource.close();
+    ui.connected = false;
+    const url = `/api/stream?code=${encodeURIComponent(ui.session.code)}&token=${encodeURIComponent(ui.session.token)}`;
+    eventSource = new EventSource(url);
+    eventSource.addEventListener('open', () => {
+      ui.connected = true;
+      ui.hadConnection = true;
+      $('#connectionBanner').hidden = true;
+      if (ui.state) render();
+    });
+    eventSource.addEventListener('hello', () => {});
+    eventSource.addEventListener('state', (event) => {
+      try {
+        const state = JSON.parse(event.data);
+        applyState(state, 'stream');
+      } catch (err) {
+        /* ignore malformed */
+      }
+    });
+    eventSource.addEventListener('kicked', (event) => {
+      let message = '你已被移出房间。';
+      try {
+        const data = JSON.parse(event.data);
+        if (data && data.message) message = data.message;
+      } catch (err) {
+        /* ignore */
+      }
+      leaveLocal(message);
+    });
+    eventSource.addEventListener('closed', (event) => {
+      let message = '房主关闭了房间。';
+      try {
+        const data = JSON.parse(event.data);
+        if (data && data.message) message = data.message;
+      } catch (err) {
+        /* ignore */
+      }
+      leaveLocal(message);
+    });
+    eventSource.addEventListener('error', () => {
+      ui.connected = false;
+      if (ui.hadConnection && ui.state) {
+        clearTimeout(ui.reconnectTimer);
+        ui.reconnectTimer = setTimeout(() => {
+          if (!ui.connected) {
+            $('#connectionBanner').hidden = false;
+            render();
+          }
+        }, 1600);
+      }
+    });
+  }
+
+  function playStateSounds(prev, next) {
+    if (!next.game) {
+      ui.lastLogId = 0;
+      return;
+    }
+    const logs = next.game.log || [];
+    const isNewGame = !prev || !prev.game || prev.code !== next.code || prev.game.startedAt !== next.game.startedAt;
+    if (isNewGame) {
+      ui.lastLogId = logs.length ? logs[logs.length - 1].id : 0;
+    } else {
+      const fresh = logs.filter((entry) => entry.id > ui.lastLogId);
+      if (fresh.length) {
+        ui.lastLogId = fresh[fresh.length - 1].id;
+        const sounds = [];
+        fresh.forEach((entry) => {
+          const sound = LOG_SOUNDS[entry.type];
+          if (sound && !sounds.includes(sound)) sounds.push(sound);
+        });
+        sounds.slice(-3).forEach((sound, index) => {
+          setTimeout(() => sfx(sound), index * 95);
+        });
+      }
+    }
+    if (
+      prev &&
+      prev.game &&
+      prev.game.turn &&
+      next.game.turn &&
+      prev.game.turn.playerId !== next.game.turn.playerId &&
+      next.game.phase !== 'ended'
+    ) {
+      setTimeout(() => sfx('turn'), 110);
+    }
+  }
+
+  function applyState(next, source) {
+    if (!next) return;
+    if (next.players && ui.meId && !next.players.some((p) => p.id === ui.meId)) {
+      leaveLocal('你已不在该房间中。');
+      return;
+    }
+    const prev = ui.state;
+    ui.state = next;
+
+    if (next.phase === 'playing' && (!prev || prev.phase === 'lobby')) {
+      ui.tab = 'log';
+      ui.manualModal = null;
+      ui.tradeTargetId = null;
+      ui.gameoverDismissed = false;
+      toast('牌局开始，祝你好运。', 'success');
+      sfx('turn');
+    }
+
+    if (next.game && next.game.lastRollSeq !== (prev && prev.game ? prev.game.lastRollSeq : 0)) {
+      ui.rolling = true;
+      clearTimeout(ui.rollingTimer);
+      ui.rollingTimer = setTimeout(() => {
+        ui.rolling = false;
+        if (ui.state) renderBoardArea();
+      }, 480);
+      sfx('dice');
+    }
+
+    const trade = next.game ? next.game.trade : null;
+    if (trade && trade.id !== ui.lastTradeId) {
+      ui.lastTradeId = trade.id;
+      if (trade.toId === ui.meId) {
+        ui.tab = 'trade';
+        toast(`${playerById(trade.fromId)?.name || '对手'} 发来了交易邀请，可在「交易」页回应。`);
+      }
+    }
+    if (!trade) ui.lastTradeId = null;
+
+    if (next.game && next.game.phase === 'ended' && (!prev || !prev.game || prev.game.phase !== 'ended')) {
+      ui.gameoverDismissed = false;
+      ui.manualModal = null;
+    }
+    if (!next.game || !next.game.pending || next.game.pending.type !== 'debt') {
+      ui.bankruptConfirm = false;
+    }
+    if (next.phase === 'lobby' && prev && prev.phase === 'ended') {
+      ui.gameoverDismissed = false;
+      ui.manualModal = null;
+      ui.tradeTargetId = null;
+      ui.tab = 'log';
+      ui.bankruptConfirm = false;
+    }
+    playStateSounds(prev, next);
+    render();
+  }
+
+  async function sendAction(action, payload) {
+    if (!ui.session) return { ok: false };
+    if (ui.busy) return { ok: false };
+    ui.busy = true;
+    try {
+      const data = await api('/api/action', {
+        code: ui.session.code,
+        token: ui.session.token,
+        action,
+        payload: payload || {}
+      });
+      ui.busy = false;
+      if (data.state) {
+        applyState(data.state, 'action');
+      } else {
+        // 离开房间等没有后续状态的操作。
+        leaveLocal();
+      }
+      return data;
+    } catch (err) {
+      ui.busy = false;
+      if (err.code === 'AUTH' || err.code === 'NO_ROOM') {
+        leaveLocal(err.message);
+        return { ok: false, error: err };
+      }
+      sfx('error');
+      toast(err.message || '操作失败。', 'error');
+      return { ok: false, error: err };
+    }
+  }
+
+  function leaveLocal(message) {
+    clearSession();
+    ui.state = null;
+    ui.meId = null;
+    ui.manualModal = null;
+    ui.modalSig = '';
+    ui.gameoverDismissed = false;
+    $('#modalRoot').innerHTML = '';
+    $('#connectionBanner').hidden = true;
+    const url = new URL(window.location.href);
+    url.searchParams.delete('token');
+    url.searchParams.delete('room');
+    window.history.replaceState({}, '', url);
+    if (message) setLandingError(message);
+    render();
+  }
+
+  async function resumeSession(code, token, playerId) {
+    try {
+      const data = await api('/api/resume', { code, token });
+      ui.session = { code: data.code, token, playerId: data.playerId || playerId };
+      ui.meId = data.playerId || playerId;
+      saveJSON(SESSION_KEY, ui.session);
+      ui.state = data.state;
+      connectStream();
+      render();
+      return true;
+    } catch (err) {
+      clearSession();
+      setLandingError(err.message || '上次的房间已失效，请重新加入。');
+      return false;
+    }
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* 大厅入口                                                           */
+  /* ------------------------------------------------------------------ */
+
+  async function onCreate() {
+    if (ui.busy) return;
+    const name = $('#createName').value.trim();
+    setLandingError('');
+    ui.busy = true;
+    setEntryBusy(true);
+    try {
+      const data = await api('/api/create', { name });
+      ui.meId = data.playerId;
+      saveSession(data.code, data.token, data.playerId);
+      if (name) saveJSON(NAME_KEY, name);
+      ui.state = data.state;
+      updateURLRoom(data.code);
+      connectStream();
+      render();
+      sfx('coin');
+    } catch (err) {
+      sfx('error');
+      setLandingError(err.message || '创建房间失败。');
+    } finally {
+      ui.busy = false;
+      setEntryBusy(false);
+    }
+  }
+
+  async function onJoin() {
+    if (ui.busy) return;
+    const code = cleanRoomCode($('#joinCode').value);
+    const name = ($('#joinName').value || $('#createName').value).trim();
+    if (code.length !== 6) {
+      setLandingError('请输入 6 位房间号。');
+      return;
+    }
+    setLandingError('');
+    ui.busy = true;
+    setEntryBusy(true);
+    try {
+      const data = await api('/api/join', { code, name });
+      ui.meId = data.playerId;
+      saveSession(data.code, data.token, data.playerId);
+      if (name) saveJSON(NAME_KEY, name);
+      ui.state = data.state;
+      updateURLRoom(data.code);
+      connectStream();
+      render();
+      sfx('coin');
+    } catch (err) {
+      sfx('error');
+      setLandingError(err.message || '加入房间失败。');
+    } finally {
+      ui.busy = false;
+      setEntryBusy(false);
+    }
+  }
+
+  function setEntryBusy(busy) {
+    ['#btnCreate', '#btnJoin'].forEach((selector) => {
+      const btn = $(selector);
+      if (btn) btn.disabled = busy;
+    });
+  }
+
+  function updateURLRoom(code) {
+    const url = new URL(window.location.href);
+    url.searchParams.set('room', code);
+    url.searchParams.delete('token');
+    window.history.replaceState({}, '', url);
+  }
+
+  function inviteURL(code) {
+    return `${ui.shareBase}/?room=${encodeURIComponent(code)}`;
+  }
+
+  async function loadLanInfo() {
+    try {
+      const res = await fetch('/api/health', { cache: 'no-store' });
+      if (!res.ok) return;
+      const data = await res.json();
+      const host = window.location.hostname;
+      const localHost = ['localhost', '127.0.0.1', '::1', '[::1]'].includes(host);
+      if (localHost && Array.isArray(data.lan) && data.lan.length && data.lan[0].url) {
+        ui.shareBase = data.lan[0].url;
+      }
+    } catch (err) {
+      /* 离线打开时仍使用当前地址 */
+    }
+  }
+
+  function prefillFromURL() {
+    const params = new URLSearchParams(window.location.search);
+    const room = cleanRoomCode(params.get('room'));
+    if (room) {
+      $('#joinCode').value = room;
+      $('#joinName').focus();
+    }
+    const storedName = loadJSON(NAME_KEY);
+    if (storedName) {
+      $('#createName').value = storedName;
+      $('#joinName').value = storedName;
+    }
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* 主渲染                                                             */
+  /* ------------------------------------------------------------------ */
+
+  function render() {
+    const s = ui.state;
+    if (s && s.game) setActiveBoard(s.game.settings.boardSize);
+    else if (s && s.settings) setActiveBoard(s.settings.boardSize);
+    if (!s) {
+      showScreen('landing');
+      if (ui.manualModal && ui.manualModal.type === 'help') {
+        renderModals();
+      } else {
+        $('#modalRoot').innerHTML = '';
+        ui.modalSig = '';
+      }
+      document.title = '商海浮沉 · 局域网大富翁';
+      $('#connectionBanner').hidden = true;
+      renderThemePanel();
+      return;
+    }
+    if (s.phase === 'lobby') {
+      ui.focus = false;
+      showScreen('lobby');
+      renderLobbyTopbar();
+      renderLobby();
+    } else {
+      showScreen('game');
+      $('#game').classList.toggle('focus-board', Boolean(ui.focus));
+      $('#game').style.setProperty('--board-scale', String(ui.boardScale || 1));
+      renderGameHeader();
+      renderFocusBar();
+      renderBoardArea();
+      renderSidebar();
+    }
+    document.title = `房间 ${s.code} · 商海浮沉`;
+    renderModals();
+    renderThemePanel();
+    if (!ui.connected) {
+      if (ui.hadConnection) $('#connectionBanner').hidden = false;
+    } else {
+      $('#connectionBanner').hidden = true;
+    }
+  }
+
+  function renderBoardArea() {
+    if (!ui.state || ui.state.phase === 'lobby') return;
+    renderBoard();
+    applyBoardScale();
+  }
+
+  function applyBoardScale() {
+    const board = $('#board');
+    if (!board) return;
+    if (!ui.focus || !ui.boardScale || ui.boardScale <= 1) {
+      board.style.removeProperty('width');
+      return;
+    }
+    const base = Math.min(window.innerHeight - 58, 1100, window.innerWidth * 0.96);
+    board.style.width = `${Math.round(base * ui.boardScale)}px`;
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* 大厅渲染                                                           */
+  /* ------------------------------------------------------------------ */
+
+  function connPill() {
+    return `<span class="top-meta"><i class="conn-dot ${ui.connected ? '' : 'off'}"></i>${ui.connected ? '在线' : '连接中'}</span>`;
+  }
+
+  function roomChip() {
+    return `<div class="room-chip"><span>房间</span><strong>${esc(ui.state.code)}</strong><button type="button" data-act="copyInvite">复制邀请</button></div>`;
+  }
+
+  function renderLobbyTopbar() {
+    const s = ui.state;
+    const host = s.players.find((p) => p.id === s.hostId);
+    $('#lobbyTopbar').innerHTML = `
+      <div class="topbar-left">
+        <div class="brand compact"><span class="brand-mark">商</span><span class="brand-word"><strong>商海浮沉</strong><small>LOBBY</small></span></div>
+        <span class="top-meta round-meta">房主 ${esc(host ? host.name : '—')}</span>
+      </div>
+      <div class="topbar-center">${roomChip()}</div>
+      <div class="topbar-right">
+        <button class="icon-btn theme-trigger" type="button" data-act="theme" title="切换界面主题">◐</button>
+        ${connPill()}
+        ${s.hostId === ui.meId ? '<button class="btn btn-ghost btn-sm close-room-btn" type="button" data-act="closeRoom">关闭房间</button>' : ''}
+        <button class="btn btn-ghost btn-sm" type="button" data-act="leave">离开</button>
+      </div>`;
+  }
+
+  function renderLobby() {
+    const s = ui.state;
+    const meP = me();
+    const isHost = meP && meP.id === s.hostId;
+    const players = s.players.slice().sort((a, b) => a.seat - b.seat);
+    const seatCards = [];
+    for (let seat = 0; seat < 6; seat += 1) {
+      const p = players.find((item) => item.seat === seat);
+      if (p) {
+        seatCards.push(`
+          <div class="seat-card filled ${p.id === s.hostId ? 'host' : ''} ${p.online ? '' : 'offline'}">
+            <span class="seat-avatar" style="--seat:${esc(p.color)}">${esc(p.emoji)}</span>
+            <div class="seat-info">
+              <span class="seat-name">${esc(p.name)}${p.id === ui.meId ? '（你）' : ''}</span>
+              <span class="seat-tags">
+                ${p.id === s.hostId ? '<span class="mini-tag gold">房主</span>' : ''}
+                ${p.ready ? '<span class="mini-tag green">已准备</span>' : '<span class="mini-tag">未准备</span>'}
+                ${p.online ? '' : '<span class="mini-tag red">离线</span>'}
+              </span>
+            </div>
+            ${isHost && p.id !== ui.meId ? `<button class="kick-btn" type="button" title="移出房间" data-act="kick" data-id="${esc(p.id)}">×</button>` : ''}
+          </div>`);
+      } else {
+        seatCards.push(`
+          <div class="seat-card">
+            <span class="seat-avatar empty">+</span>
+            <div class="seat-info"><span class="seat-empty">等待入座</span><span class="seat-tags"><span class="mini-tag">空位</span></span></div>
+          </div>`);
+      }
+    }
+
+    const iconPicker = `
+      <div class="icon-picker">
+        <div class="icon-picker-head"><b>我的图标</b><small>7 选 1 · 同一房间内先到先得</small></div>
+        <div class="icon-picker-grid">
+          ${PLAYER_ICONS.map((icon) => {
+            const owner = s.players.find((p) => p.iconId === icon.id);
+            const mine = Boolean(owner && meP && owner.id === meP.id);
+            return `<button class="lobby-icon ${mine ? 'active' : ''} ${owner && !mine ? 'taken' : ''}" type="button"
+              data-act="lobbyIcon" data-icon="${icon.id}" ${owner && !mine ? 'disabled' : ''}
+              title="${owner && !mine ? `已被 ${esc(owner.name)} 选择` : icon.label}" style="--icon-color:${icon.color}">
+              <span>${icon.emoji}</span>
+              <em>${owner ? (mine ? '我的' : esc(owner.name)) : '可选'}</em>
+            </button>`;
+          }).join('')}
+        </div>
+      </div>`;
+
+    const settings = s.settings;
+    const settingOptions = (key, options, current, labels, disabled) => `
+      <div class="seg ${options.length === 3 ? 'triple' : options.length === 4 ? 'quad' : ''}">
+        ${options.map((value, i) => `
+          <button type="button" class="${String(current) === String(value) ? 'active' : ''}" ${disabled ? 'disabled' : ''}
+            data-act="setting" data-key="${esc(key)}" data-value="${esc(value)}">${esc(labels[i])}</button>`).join('')}
+      </div>`;
+
+    const readyCount = s.players.filter((p) => p.ready).length;
+    const onlineCount = s.players.filter((p) => p.online).length;
+    const canStart = s.players.length >= 2 && s.players.every((p) => p.online && p.ready);
+    const activePreset = BOARD_PRESETS[settings.boardSize] || BOARD_PRESETS.large;
+    const bankValue = Number(settings.bankReserve) || activePreset.bankReserve;
+    const boardCards = `
+      <div class="board-size-grid">
+        ${Object.values(BOARD_PRESETS).map((preset) => `
+          <button class="board-size-card ${settings.boardSize === preset.id ? 'active' : ''} ${s.players.length > preset.maxPlayers ? 'unavailable' : ''}" type="button"
+            data-act="setting" data-key="boardSize" data-value="${preset.id}" ${isHost && s.players.length <= preset.maxPlayers ? '' : 'disabled'}
+            title="${s.players.length > preset.maxPlayers ? `当前已有 ${s.players.length} 人，不能切到最多 ${preset.maxPlayers} 人的棋盘` : ''}">
+            <b>${preset.name}</b>
+            <span>${preset.tiles} 格 · ${preset.cityCount} 城</span>
+            <em>机会 ${preset.chanceCount} / 命运 ${preset.fateCount}</em>
+            <small>最多 ${preset.maxPlayers} 人 · 建议 ${preset.recommended}</small>
+          </button>`).join('')}
+      </div>`;
+    const bankRow = `
+      <div class="settings-row bank-setting">
+        <label>银行初始准备金 <span class="setting-range">最低 5 万 · 最高 200 万</span></label>
+        ${isHost ? `
+          <div class="bank-reserve-row">
+            <input class="bank-reserve-input" type="number" inputmode="numeric"
+              min="${BANK_RESERVE_MIN}" max="${BANK_RESERVE_MAX}" step="${BANK_RESERVE_STEP}"
+              value="${bankValue}" data-setting-input="bankReserve">
+            <button class="bank-suggest" type="button" data-act="bankSuggested">用建议 ${money(activePreset.bankReserve)}</button>
+          </div>
+          <p class="setting-hint">按 ${activePreset.cityCount} 处城市地产建议；修改棋盘尺寸会自动带入建议值，也可自行调整。${activePreset.name}最多 ${activePreset.maxPlayers} 人，建议 ${activePreset.recommended}。</p>`
+        : `<div class="lobby-static">${money(bankValue)}</div>`}
+      </div>`;
+    const hostSettings = isHost
+      ? `
+        <div class="settings-row">
+          <label>棋盘尺寸 <span class="setting-range">城市与机会/命运数量随尺寸变化</span></label>
+          ${boardCards}
+        </div>
+        <div class="settings-row">
+          <label>初始资金</label>
+          ${settingOptions('startingCash', [12000, 15000, 20000, 30000], settings.startingCash, ['1.2 万', '1.5 万', '2 万', '3 万'], false)}
+        </div>
+        ${bankRow}
+        <div class="settings-row">
+          <label>每回合限时</label>
+          ${settingOptions('turnSeconds', [0, 45, 60, 90], settings.turnSeconds, ['不限时', '45 秒', '60 秒', '90 秒'], false)}
+        </div>
+        <div class="settings-row">
+          <label>胜利条件</label>
+          ${settingOptions('winMode', ['survival', 'rounds'], settings.winMode, ['最后存活', '限定轮次'], false)}
+        </div>
+        ${settings.winMode === 'rounds' ? `
+        <div class="settings-row">
+          <label>轮次上限（每人行动一次为一轮）</label>
+          ${settingOptions('roundLimit', [20, 30, 50, 80], settings.roundLimit, ['20 轮', '30 轮', '50 轮', '80 轮'], false)}
+        </div>` : ''}
+      `
+      : `
+        <div class="settings-row"><label>棋盘尺寸</label><div class="lobby-static">${activePreset.name} · ${activePreset.tiles} 格 · ${activePreset.cityCount} 城 · 机会 ${activePreset.chanceCount} / 命运 ${activePreset.fateCount} · 最多 ${activePreset.maxPlayers} 人（建议 ${activePreset.recommended}）</div></div>
+        <div class="settings-row"><label>初始资金</label><div class="lobby-static">${money(settings.startingCash)}</div></div>
+        <div class="settings-row"><label>每回合限时</label><div class="lobby-static">${settings.turnSeconds ? `${settings.turnSeconds} 秒` : '不限时'}</div></div>
+        ${bankRow}
+        <div class="settings-row"><label>胜利条件</label><div class="lobby-static">${settings.winMode === 'rounds' ? `限定 ${settings.roundLimit} 轮，资产最高者胜` : '最后未破产者获胜'}</div></div>
+      `;
+
+    $('#lobbyRoot').innerHTML = `
+      <div class="lobby-main">
+        <section class="invite-panel">
+          <p class="lobby-eyebrow">PRIVATE TABLE · ${esc(s.code)}</p>
+          <h2 class="invite-title">等朋友入座，<br>再让这座城市沸腾。</h2>
+          <p class="invite-desc">把房间号或邀请链接发给同一局域网内的朋友。最多 6 人；小 / 中棋盘最多 5 人。所有人准备后由房主开局。</p>
+          <div class="invite-code-wrap">
+            <div class="invite-code">${esc(s.code)}<small>ROOM CODE</small></div>
+          </div>
+          <div class="copy-row">
+            <button class="btn btn-primary btn-sm" type="button" data-act="copyInvite">复制邀请链接</button>
+            <button class="btn btn-ghost btn-sm" type="button" data-act="copyCode">复制房间号</button>
+            <span class="copy-link">${esc(inviteURL(s.code))}</span>
+          </div>
+          <div class="seat-grid">${seatCards.join('')}</div>
+          ${iconPicker}
+        </section>
+
+        <aside class="lobby-side">
+          <section class="lobby-card">
+            <h3>牌桌规则</h3>
+            <p class="card-sub">房主可调整开局设置，开局后锁定。</p>
+            ${hostSettings}
+            <p class="host-hint">${isHost ? '你是房主，全部玩家连接并准备后即可开始。' : '等待房主调整设置并开始游戏。'}</p>
+          </section>
+
+          <section class="lobby-card ready-panel">
+            <div class="ready-row">
+              <div class="ready-status">
+                <b>${readyCount} / ${s.players.length} 已准备</b>
+                ${onlineCount === s.players.length ? '全员在线，牌桌就绪。' : '有玩家尚未建立连接。'}
+              </div>
+              <span class="mini-tag ${settings.winMode === 'rounds' ? 'gold' : 'green'}">${settings.winMode === 'rounds' ? `${settings.roundLimit} 轮资产赛` : '生存赛'}</span>
+            </div>
+            <div class="lobby-actions">
+              <button class="btn ${meP && meP.ready ? 'btn-ghost' : 'btn-primary'} btn-block" type="button" data-act="ready" ${!meP ? 'disabled' : ''}>
+                ${meP && meP.ready ? '取消准备' : '我准备好了'}
+              </button>
+              ${isHost ? `
+                <button class="btn btn-dark btn-block" type="button" data-act="start" ${canStart && !ui.busy ? '' : 'disabled'}>开始游戏</button>
+                <p class="host-hint" style="text-align:center">${s.players.length < 2 ? '至少需要 2 名玩家。' : canStart ? '全员准备完毕，可以开局。' : '等待所有玩家准备。'}</p>
+                <button class="host-close-room" type="button" data-act="closeRoom">关闭房间</button>
+              ` : '<p class="host-hint" style="text-align:center">等待房主开局…</p>'}
+            </div>
+          </section>
+        </aside>
+      </div>`;
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* 游戏顶栏                                                           */
+  /* ------------------------------------------------------------------ */
+
+  function renderFocusBar() {
+    const bar = $('#focusBar');
+    if (!bar) return;
+    if (!ui.focus || !ui.state || ui.state.phase === 'lobby') {
+      bar.hidden = true;
+      bar.innerHTML = '';
+      return;
+    }
+    const g = ui.state.game;
+    const cp = currentPlayer();
+    const fullscreen = Boolean(document.fullscreenElement);
+    bar.hidden = false;
+    bar.innerHTML = `
+      <div class="focus-brand">商海浮沉 <span>房间 ${esc(ui.state.code)} · 第 ${g.round} 轮</span></div>
+      <div class="focus-turn"><i class="focus-dot" style="--player-color:${esc(cp ? cp.color : '#c95347')}"></i>${g.phase === 'ended' ? '终局' : `轮到 ${esc(cp ? cp.name : '—')}`}</div>
+      <div class="focus-actions">
+        <div class="focus-zoom"><button type="button" data-act="zoomOut" title="缩小棋盘">−</button><b>${Math.round(ui.boardScale * 100)}%</b><button type="button" data-act="zoomIn" title="放大棋盘">+</button></div>
+        <button class="btn btn-ghost btn-sm" type="button" data-act="fullscreen">${fullscreen ? '退出全屏' : '全屏'}</button>
+        <button class="btn btn-ghost btn-sm" type="button" data-act="help">规则</button>
+        <button class="btn btn-primary btn-sm" type="button" data-act="focus">退出专注</button>
+      </div>`;
+  }
+
+  function renderGameHeader() {
+    const s = ui.state;
+    const g = s.game;
+    const cp = currentPlayer();
+    const roundText = g.settings.winMode === 'rounds'
+      ? `第 ${g.round} / ${g.settings.roundLimit} 轮`
+      : `第 ${g.round} 轮`;
+    const boardPreset = BOARD_PRESETS[g.settings.boardSize] || BOARD_PRESETS.large;
+    const ended = g.phase === 'ended';
+    const bank = g.bank || { depositRate: 0.02, loanRate: 0.05 };
+    $('#gameHeader').innerHTML = `
+      <div class="topbar-left">
+        <div class="brand compact"><span class="brand-mark">商</span><span class="brand-word"><strong>商海浮沉</strong><small>TABLE</small></span></div>
+        <span class="top-meta round-meta">${boardPreset.name} · ${roundText}</span>
+        <button class="rate-chip" type="button" data-act="tab" data-tab="bank" title="银行动态利率，点击查看">
+          <span>存 <b>${pct(bank.depositRate)}</b></span><i></i><span>贷 <b>${bank.loanLabel || '3–6%'}</b></span>
+        </button>
+      </div>
+      <div class="topbar-center">
+        ${roomChip()}
+        <span class="top-meta round-meta">${ended ? '牌局结束' : `轮到 ${esc(cp ? cp.name : '—')}`}</span>
+      </div>
+      <div class="topbar-right">
+        <button class="icon-btn theme-trigger" type="button" data-act="theme" title="切换界面主题">◐</button>
+        ${connPill()}
+        ${s.hostId === ui.meId ? '<button class="btn btn-ghost btn-sm close-room-btn" type="button" data-act="closeRoom">关闭房间</button>' : ''}
+        ${ended ? '<button class="btn btn-primary btn-sm" type="button" data-act="showResult">结果</button>' : ''}
+        <button class="icon-btn ${ui.focus ? 'on' : ''}" type="button" data-act="focus" title="${ui.focus ? '退出专注棋盘' : '专注棋盘：放大棋盘并隐藏侧栏'}">⛶</button>
+        <button class="icon-btn ${ui.sound ? 'on' : ''}" type="button" data-act="sound" title="${ui.sound ? '关闭音效' : '开启音效'}">${ui.sound ? '♪' : '∅'}</button>
+        <button class="icon-btn help-btn" type="button" data-act="help" title="游戏规则"><b>?</b><span>规则</span></button>
+      </div>`;
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* 棋盘                                                               */
+  /* ------------------------------------------------------------------ */
+
+  function gridPos(index) {
+    const side = BOARD.length / 4;
+    const size = side + 1;
+    if (index <= side) return { row: size, col: size - index, edge: 'bottom' };
+    if (index <= side * 2) return { row: size - (index - side), col: 1, edge: 'left' };
+    if (index <= side * 3) return { row: 1, col: index - side * 2 + 1, edge: 'top' };
+    return { row: index - side * 3 + 1, col: size, edge: 'right' };
+  }
+
+  function renderBoard() {
+    const s = ui.state;
+    const g = s.game;
+    const current = currentPlayer();
+    const board = $('#board');
+    const boardSide = BOARD.length / 4;
+    const boardSize = boardSide + 1;
+    board.style.setProperty('--board-n', String(boardSize));
+    board.style.setProperty('--board-end', String(boardSize));
+    board.classList.remove('board--small', 'board--medium', 'board--large');
+    board.classList.add(`board--${g.settings.boardSize || 'large'}`);
+    const tiles = BOARD.map((tile) => {
+      const pos = gridPos(tile.i);
+      const prop = g.properties[tile.i];
+      const owner = prop && prop.ownerId ? playerById(prop.ownerId) : null;
+      const playersHere = s.players.filter((p) => p.position === tile.i && !p.bankrupt);
+      const side = boardSide;
+      const isCorner = tile.i % side === 0;
+      const isCurrent = current && current.position === tile.i && g.phase !== 'ended';
+      const classes = [
+        'tile',
+        isCorner ? 'corner' : '',
+        `edge-${pos.edge}`,
+        owner ? 'tile-owned' : '',
+        prop && prop.mortgaged ? 'tile-mortgaged' : '',
+        isCurrent ? 'tile-current' : '',
+        ['chance', 'fate'].includes(tile.type) ? `tile-event ${tile.type}` : '',
+        tile.type === 'tax' ? 'tile-tax' : ''
+      ].filter(Boolean).join(' ');
+      const ownerColor = owner ? owner.color : 'transparent';
+      const band = ['property', 'station', 'utility'].includes(tile.type)
+        ? '<i class="tile-band"></i>'
+        : '';
+      const houses = renderHouses(prop, tile);
+      const mortgage = prop && prop.mortgaged ? '<span class="mortgage-tag">押</span>' : '';
+      const tokens = playersHere.length
+        ? `<span class="token-row">${playersHere.map((p) => `<i class="board-token ${p.id === g.turn.playerId && g.phase !== 'ended' ? 'active' : ''}" style="--token-color:${esc(p.color)}" title="${esc(p.name)} · 位于「${esc(tile.name)}」">${esc(p.emoji)}</i>`).join('')}</span>`
+        : '';
+      const ownerBadge = owner
+        ? `<span class="owner-badge" style="--owner-color:${esc(owner.color)}" title="业主：${esc(owner.name)}">${esc(owner.emoji)}</span>`
+        : '';
+      const ownerFlag = owner ? '<i class="owner-flag" title="有主地产"></i>' : '';
+      return `
+        <div class="${classes}" style="grid-row:${pos.row};grid-column:${pos.col};--tile-color:${esc(tile.color || '#8a5a3b')};--owner-color:${esc(ownerColor)}"
+          role="button" tabindex="0" data-act="tile" data-index="${tile.i}" aria-label="${esc(tileAria(tile, prop, owner))}">
+          ${band}
+          ${tileContent(tile, prop, owner)}
+          ${ownerFlag}${mortgage}${houses}${tokens}${ownerBadge}
+        </div>`;
+    }).join('');
+
+    board.innerHTML = `${tiles}${centerHTML()}`;
+  }
+
+  function tileAria(tile, prop, owner) {
+    const typeText = {
+      property: '地产',
+      station: '车站',
+      utility: '公用事业',
+      chance: '机会',
+      fate: '命运',
+      tax: '税务',
+      go: '起点',
+      jail: '监狱',
+      free: '免费停车',
+      gotojail: '入狱'
+    }[tile.type] || '格子';
+    const ownerText = owner ? `，业主 ${owner.name}` : '';
+    return `${tile.name}，${typeText}${ownerText}`;
+  }
+
+  function tileContent(tile, prop, owner) {
+    if (tile.type === 'property' || tile.type === 'station' || tile.type === 'utility') {
+      const icon = tile.type === 'station' ? '站' : tile.type === 'utility' ? (tile.name.includes('电') ? '电' : '水') : '';
+      const longName = Array.from(tile.name).length >= 5 ? ' long' : '';
+      return `
+        <div class="tile-body">
+          ${icon ? `<span class="tile-icon">${icon}</span>` : ''}
+          <span class="tile-name${longName}">${esc(tile.name)}</span>
+          <span class="tile-price">${money(tile.price)}</span>
+        </div>`;
+    }
+    if (tile.type === 'go') {
+      return '<div class="tile-body"><span class="tile-icon">起</span><span class="tile-name">起点</span><span class="tile-sub">GO</span><span class="tile-price">经过 +¥2,000</span></div>';
+    }
+    if (tile.type === 'jail') {
+      return '<div class="tile-body"><span class="tile-icon">狱</span><span class="tile-name">监狱</span><span class="tile-sub">探监</span></div>';
+    }
+    if (tile.type === 'free') {
+      return '<div class="tile-body"><span class="tile-icon">停</span><span class="tile-name">免费停车</span><span class="tile-sub">领取奖池</span></div>';
+    }
+    if (tile.type === 'gotojail') {
+      return '<div class="tile-body"><span class="tile-icon">捕</span><span class="tile-name">入狱</span><span class="tile-sub">GO TO JAIL</span></div>';
+    }
+    if (tile.type === 'chance' || tile.type === 'fate') {
+      return `
+        <div class="tile-body">
+          <span class="tile-icon">${tile.type === 'chance' ? '?' : '命'}</span>
+          <span class="tile-name">${esc(tile.name)}</span>
+          <span class="tile-sub">${tile.type === 'chance' ? 'CHANCE' : 'FATE'}</span>
+        </div>`;
+    }
+    if (tile.type === 'tax') {
+      return `
+        <div class="tile-body">
+          <span class="tile-icon">税</span>
+          <span class="tile-name">${esc(tile.name)}</span>
+          <span class="tile-price">${money(tile.amount)}</span>
+        </div>`;
+    }
+    return `<div class="tile-body"><span class="tile-name">${esc(tile.name)}</span></div>`;
+  }
+
+  function renderHouses(prop, tile) {
+    if (!prop || !prop.level || tile.type !== 'property') return '';
+    if (prop.level >= 4) return '<span class="house-row"><i class="house mansion"></i></span>';
+    return `<span class="house-row">${Array.from({ length: prop.level }).map(() => '<i class="house"></i>').join('')}</span>`;
+  }
+
+  function pips(value) {
+    const map = {
+      1: [5],
+      2: [1, 9],
+      3: [1, 5, 9],
+      4: [1, 3, 7, 9],
+      5: [1, 3, 5, 7, 9],
+      6: [1, 3, 4, 6, 7, 9]
+    };
+    const active = map[value] || [];
+    return Array.from({ length: 9 }).map((_, i) => `<i class="pip" style="${active.includes(i + 1) ? '' : 'visibility:hidden'}"></i>`).join('');
+  }
+
+  function dieHTML(value) {
+    return `<span class="die ${value ? '' : 'die-empty'} ${ui.rolling ? 'rolling' : ''}">${value ? pips(value) : ''}</span>`;
+  }
+
+  function centerHTML() {
+    const s = ui.state;
+    const g = s.game;
+    const myTurn = isMyTurn();
+    const cp = currentPlayer();
+    const winner = g.winnerId ? playerById(g.winnerId) : null;
+    const displayPlayer = g.phase === 'ended' ? (winner || cp) : cp;
+    const dice = g.turn.hasRolled ? g.turn.dice : [0, 0];
+    const last = g.log[g.log.length - 1];
+    const chips = `
+      <div class="center-chips">
+        <span class="center-chip">第 <b>${g.round}</b> 轮${g.settings.winMode === 'rounds' ? ` / ${g.settings.roundLimit}` : ''}</span>
+        <span class="center-chip">${g.settings.winMode === 'rounds' ? '资产赛' : '生存赛'}</span>
+        <span class="center-chip pot">奖池 <b>${money(g.freeParkingPot)}</b></span>
+      </div>`;
+
+    let actionKicker = 'CURRENT TURN';
+    let actionText = '';
+    let buttons = [];
+    const note = g.phase === 'ended' ? '牌局已经结束' : '';
+
+    if (g.phase === 'ended') {
+      actionKicker = g.bankWon ? 'BANK WINS' : 'GAME OVER';
+      actionText = g.bankWon
+        ? '终局结算后资不抵债，<strong>银行</strong>接管本局。'
+        : winner ? `<strong>${esc(winner.name)}</strong> 成为最后的赢家。` : '本局结束。';
+      buttons.push('<button class="btn btn-primary" type="button" data-act="showResult">查看战绩</button>');
+    } else if (myTurn) {
+      if (g.phase === 'purchase' && g.pending) {
+        const tile = BOARD[g.pending.tileIndex];
+        actionKicker = 'MAKE A DEAL';
+        actionText = `是否买下 <strong>${esc(tile.name)}</strong>？地价 ${money(tile.price)}，当前现金 ${money(me().cash)}。`;
+        buttons.push(`<button class="btn btn-primary" type="button" data-act="buy" ${me().cash < tile.price ? 'disabled' : ''}>买下 ${money(tile.price)}</button>`);
+        buttons.push('<button class="btn btn-ghost" type="button" data-act="decline">放弃并拍卖</button>');
+      } else if (g.phase === 'upgrade' && g.pending) {
+        const tile = BOARD[g.pending.tileIndex];
+        const nextRent = tile.rent * RENT_MULTIPLIERS[g.pending.nextLevel];
+        actionKicker = 'DEVELOP YOUR BLOCK';
+        actionText = `你回到自己的「<strong>${esc(tile.name)}</strong>」，可以花费 ${money(g.pending.cost)} 加盖${LEVEL_NAMES[g.pending.nextLevel]}，租金将升至 ${money(nextRent)}。`;
+        buttons.push(`<button class="btn btn-primary" type="button" data-act="upgrade" ${me().cash < g.pending.cost ? 'disabled' : ''}>加盖 ${money(g.pending.cost)}</button>`);
+        buttons.push('<button class="btn btn-ghost" type="button" data-act="skipUpgrade">暂不开发</button>');
+      } else if (g.phase === 'card' && g.pending) {
+        actionKicker = 'DRAW A CARD';
+        actionText = `你抽到了「<strong>${esc(g.pending.card.title)}</strong>」，翻开后立即生效。`;
+        buttons.push('<button class="btn btn-primary" type="button" data-act="cardAck">翻开并执行</button>');
+      } else if (g.phase === 'debt' && g.pending) {
+        actionKicker = 'SETTLE DEBT';
+        actionText = `你需要支付 <strong>${money(g.pending.amount)}</strong>，现金 ${money(me().cash)}。可抵押或出售资产。`;
+        buttons.push(`<button class="btn btn-primary" type="button" data-act="payDebt" ${me().cash < g.pending.amount ? 'disabled' : ''}>支付欠款</button>`);
+      } else if (g.phase === 'auction') {
+        actionKicker = 'AUCTION';
+        const currentBidder = g.auction ? playerById(g.auction.turnId) : null;
+        actionText = g.auction
+          ? `「<strong>${esc(BOARD[g.auction.tileIndex].name)}</strong>」正在拍卖，最高价 ${money(g.auction.highestBid)}。${currentBidder ? `当前由 ${esc(currentBidder.name)} 出价。` : ''}`
+          : '拍卖进行中。';
+      } else if (g.phase === 'awaitRoll') {
+        if (cp.inJail) {
+          actionKicker = 'IN JAIL';
+          actionText = `你在监狱中。可以尝试掷出双骰，或支付保释金离开。${cp.getOutCards ? `你还有 ${cp.getOutCards} 张出狱卡。` : ''}`;
+          buttons.push('<button class="btn btn-primary" type="button" data-act="roll">掷骰出狱</button>');
+          buttons.push(`<button class="btn btn-ghost" type="button" data-act="payJail" ${cp.cash < JAIL_BAIL ? 'disabled' : ''}>保释 ${money(JAIL_BAIL)}</button>`);
+          if (cp.getOutCards > 0) buttons.push('<button class="btn btn-ghost" type="button" data-act="useJailCard">使用出狱卡</button>');
+        } else if (g.turn.hasRolled) {
+          actionKicker = 'DOUBLE BONUS';
+          actionText = `双骰奖励！再掷一次，或结束本回合。`;
+          buttons.push('<button class="btn btn-primary" type="button" data-act="roll">再掷一次</button>');
+          buttons.push('<button class="btn btn-ghost" type="button" data-act="endTurn">结束回合</button>');
+          if (g.trade) buttons.push('<button class="btn btn-ghost" type="button" data-act="tab" data-tab="trade">查看交易</button>');
+          else buttons.push('<button class="btn btn-ghost" type="button" data-act="openTrade">发起交易</button>');
+        } else {
+          actionKicker = 'YOUR TURN';
+          actionText = '掷出两枚骰子，沿着城市版图前进。掷出双骰可以再行动一次。';
+          buttons.push('<button class="btn btn-primary" type="button" data-act="roll">掷骰子</button>');
+          if (g.trade) buttons.push('<button class="btn btn-ghost" type="button" data-act="tab" data-tab="trade">查看交易</button>');
+          else buttons.push('<button class="btn btn-ghost" type="button" data-act="openTrade">发起交易</button>');
+        }
+      } else if (g.phase === 'awaitEnd') {
+        actionKicker = 'END TURN';
+        actionText = g.turn.extraRoll ? '你还有一次双骰奖励，也可以结束回合。' : '本回合行动结束。可以整理资产或发起交易，然后结束回合。';
+        if (g.turn.extraRoll) buttons.push('<button class="btn btn-ghost" type="button" data-act="roll">再掷一次</button>');
+        buttons.push('<button class="btn btn-primary" type="button" data-act="endTurn">结束回合</button>');
+        if (g.trade) buttons.push('<button class="btn btn-ghost" type="button" data-act="tab" data-tab="trade">查看交易</button>');
+        else buttons.push('<button class="btn btn-ghost" type="button" data-act="openTrade">发起交易</button>');
+      }
+    } else {
+      actionKicker = g.phase === 'ended' ? 'GAME OVER' : 'WAITING';
+      if (g.pending && g.pending.type === 'purchase') {
+        actionText = `等待 <strong>${esc(cp ? cp.name : '玩家')}</strong> 决定是否购买「${esc(BOARD[g.pending.tileIndex].name)}」。`;
+      } else if (g.pending && g.pending.type === 'upgrade') {
+        actionText = `等待 <strong>${esc(cp ? cp.name : '玩家')}</strong> 决定是否给「${esc(BOARD[g.pending.tileIndex].name)}」加盖。`;
+      } else if (g.pending && g.pending.type === 'card') {
+        actionText = `等待 <strong>${esc(cp ? cp.name : '玩家')}</strong> 翻开卡牌。`;
+      } else if (g.pending && g.pending.type === 'debt') {
+        actionText = `等待 <strong>${esc(cp ? cp.name : '玩家')}</strong> 筹措 ${money(g.pending.amount)}。`;
+      } else if (g.phase === 'auction' && g.auction) {
+        const bidder = playerById(g.auction.turnId);
+        actionText = `「${esc(BOARD[g.auction.tileIndex].name)}」拍卖中，最高价 ${money(g.auction.highestBid)}。等待 <strong>${esc(bidder ? bidder.name : '玩家')}</strong> 出价。`;
+      } else if (cp) {
+        const waitingAction = g.phase === 'awaitEnd'
+          ? '结束回合'
+          : g.phase === 'awaitRoll'
+            ? (cp.inJail ? '尝试出狱' : '掷骰行动')
+            : '完成行动';
+        actionText = `等待 <strong>${esc(cp.name)}</strong> ${waitingAction}${cp.online ? '…' : '（当前离线）'}`;
+      } else {
+        actionText = '等待下一步行动。';
+      }
+      if (s.hostId === ui.meId && cp && !cp.online && (g.phase === 'awaitRoll' || g.phase === 'awaitEnd')) {
+        buttons.push('<button class="btn btn-ghost" type="button" data-act="hostSkip">跳过离线玩家</button>');
+      }
+    }
+
+    if (!buttons.length && g.phase !== 'ended') {
+      if (g.phase === 'auction') buttons.push('<button class="btn btn-ghost" type="button" data-act="showAuction">查看拍卖</button>');
+    }
+
+    const bankInfo = g.bank || { depositRate: 0.02, loanRate: 0.05, liquidity: 0 };
+    const standings = s.players
+      .slice()
+      .sort((a, b) => (b.netWorth || 0) - (a.netWorth || 0))
+      .map((p, index) => `
+        <span class="standing ${p.id === g.turn.playerId && g.phase !== 'ended' ? 'current' : ''} ${p.bankrupt ? 'bankrupt' : ''}">
+          <em>${index + 1}</em>
+          <i style="--player-color:${esc(p.color)}">${esc(p.emoji)}</i>
+          <span class="standing-name">${esc(p.name)}</span>
+          <b>${compactMoney(p.netWorth)}</b>
+        </span>`).join('');
+    const centerAvatar = displayPlayer ? displayPlayer.emoji : '?';
+    const centerColor = displayPlayer ? displayPlayer.color : '#c95347';
+    const turnName = g.phase === 'ended'
+      ? (winner ? winner.name : '游戏结束')
+      : (cp ? cp.name : '—');
+    const turnCash = g.phase === 'ended'
+      ? (winner ? `总资产 ${compactMoney(winner.netWorth)}` : '')
+      : (cp ? `现金 ${money(cp.cash)}` : '');
+    const turnLocation = g.phase === 'ended' || !cp
+      ? ''
+      : cp.inJail
+        ? '当前在监狱中'
+        : `当前在「${BOARD[cp.position] ? BOARD[cp.position].name : '起点'}」`;
+
+    return `
+      <div class="board-center">
+        <div class="center-skyline" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        <div class="center-seal" aria-hidden="true">商</div>
+        <div class="center-motto" aria-hidden="true">地段决定价值 · 谈判决定命运</div>
+        <div class="center-inner">
+          <div class="center-top">
+            <div>
+              <div class="center-brand">商海浮沉</div>
+              <div class="center-brand-sub">MERCHANT TYCOON · LAN EDITION</div>
+            </div>
+          </div>
+          ${chips}
+          <div class="turn-block">
+            <span class="center-avatar" style="--player-color:${esc(centerColor)}">${esc(centerAvatar)}</span>
+            <div class="turn-copy">
+              <div class="turn-kicker">${g.phase === 'ended' ? 'WINNER' : (myTurn ? 'YOUR MOVE' : 'NOW PLAYING')}</div>
+              <div class="turn-name">${esc(turnName)}${myTurn && g.phase !== 'ended' ? '（你）' : ''}</div>
+              <div class="turn-cash">${esc(turnCash)}</div>
+              ${turnLocation ? `<div class="turn-location">${esc(turnLocation)}</div>` : ''}
+            </div>
+          </div>
+          <div class="center-dice">
+            ${dieHTML(dice[0])}
+            ${dieHTML(dice[1])}
+          </div>
+          <div class="center-action">
+            <div class="action-kicker">${actionKicker}</div>
+            <div class="action-text">${actionText}</div>
+            ${buttons.length ? `<div class="center-actions">${buttons.join('')}</div>` : ''}
+            ${note ? `<div class="center-note">${esc(note)}</div>` : ''}
+          </div>
+          <div class="center-standings" aria-label="资产排行">${standings}</div>
+          <div class="center-economy">
+            <span><i>银</i>银行池 <b>${money(bankInfo.liquidity)}</b></span>
+            <span>存 <b>${pct(bankInfo.depositRate)}</b></span>
+            <span>贷 <b>${bankInfo.loanLabel || '3–6%'}</b></span>
+            <span><i>电</i>公用事业 <b>+${money(UTILITY_INCOME)}</b>/处</span>
+          </div>
+          <div class="center-last" title="${esc(last ? last.text : '')}">${last ? `<b>最新</b> ${esc(last.text)}` : '牌局即将开始'}</div>
+        </div>
+      </div>`;
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* 侧栏                                                               */
+  /* ------------------------------------------------------------------ */
+
+  function logIcon(type) {
+    return {
+      roll: '⚄',
+      move: '→',
+      money: '¥',
+      rent: '⌂',
+      buy: '契',
+      card: '✦',
+      jail: '锁',
+      trade: '⇄',
+      auction: '锤',
+      build: '筑',
+      mortgage: '押',
+      tax: '税',
+      pot: 'P',
+      win: '★',
+      turn: '◷',
+      bank: '银',
+      utility: '电',
+      system: '·',
+      info: '·'
+    }[type] || '·';
+  }
+
+  function renderSidebar() {
+    const s = ui.state;
+    const g = s.game;
+    const cp = currentPlayer();
+    const meP = me();
+    const oldLog = $('[data-log-body]');
+    const logAtBottom = oldLog ? oldLog.scrollHeight - oldLog.scrollTop - oldLog.clientHeight < 40 : true;
+    const incomingTrade = g.trade && g.trade.toId === ui.meId;
+    const tradeBadge = incomingTrade ? '<span class="tab-badge">1</span>' : '';
+    const players = s.players.slice().sort((a, b) => a.seat - b.seat);
+    const playerRows = players.map((p) => {
+      const props = ownedProps(p.id).length;
+      const levels = buildingLevels(p.id);
+      const online = p.online ? '' : 'off';
+      const posTile = BOARD[p.position];
+      const location = p.bankrupt
+        ? '已出局'
+        : p.inJail
+          ? '在监狱中'
+          : `在「${posTile ? posTile.name : '起点'}」`;
+      return `
+        <div class="player-row ${p.id === g.turn.playerId && g.phase !== 'ended' ? 'current' : ''} ${p.bankrupt ? 'bankrupt' : ''}"
+          style="--row-color:${esc(p.color)}"
+          data-act="showPlayer" data-id="${esc(p.id)}" role="button" tabindex="0" title="查看 ${esc(p.name)} 的资产与位置">
+          <span class="player-avatar" style="--player-color:${esc(p.color)}">${esc(p.emoji)}<i class="tiny-dot ${online}"></i></span>
+          <div class="player-main">
+            <div class="player-name-line">
+              <span class="player-name">${esc(p.name)}</span>
+              ${p.id === ui.meId ? '<span class="player-you">你</span>' : ''}
+              ${p.bankrupt ? '<span class="player-you" style="background:rgba(201,83,71,.14);color:#a44a3e">破产</span>' : ''}
+            </div>
+            <div class="player-sub">
+              <span class="player-loc">${esc(location)}</span>
+              <span>${props} 处地产${levels ? ` · ${levels} 级` : ''}</span>
+              ${p.loan ? `<span class="loan-tag">贷${compactMoney(p.loan)}</span>` : ''}
+              ${p.getOutCards ? `<span>出狱卡×${p.getOutCards}</span>` : ''}
+              ${p.online ? '' : '<span>离线</span>'}
+            </div>
+          </div>
+          <div class="player-money">
+            <div class="player-cash">${compactMoney(p.cash)}</div>
+            <div class="player-assets">资产 ${compactMoney(p.netWorth)}</div>
+          </div>
+        </div>`;
+    }).join('');
+
+    let tabContent = '';
+    if (ui.tab === 'trade') tabContent = renderTradeTab();
+    else if (ui.tab === 'assets') tabContent = renderAssetsTab();
+    else if (ui.tab === 'bank') tabContent = renderBankTab();
+    else tabContent = renderLogTab();
+
+    $('#sidebar').innerHTML = `
+      <section class="panel side-players">
+        <div class="side-head"><span class="side-title">牌桌</span><span class="side-sub">${g.phase === 'ended' ? 'FINAL' : `ROUND ${g.round}`}</span></div>
+        <div class="player-list">${playerRows}</div>
+      </section>
+      <section class="panel side-tabs">
+        <div class="tabs-head">
+          <button class="tab-btn ${ui.tab === 'log' ? 'active' : ''}" type="button" data-act="tab" data-tab="log">动态</button>
+          <button class="tab-btn ${ui.tab === 'trade' ? 'active' : ''}" type="button" data-act="tab" data-tab="trade">交易${tradeBadge}</button>
+          <button class="tab-btn ${ui.tab === 'assets' ? 'active' : ''}" type="button" data-act="tab" data-tab="assets">资产</button>
+          <button class="tab-btn ${ui.tab === 'bank' ? 'active' : ''}" type="button" data-act="tab" data-tab="bank">银行</button>
+        </div>
+        <div class="tab-body" data-log-body>${tabContent}</div>
+        ${ui.tab === 'log' ? `<div class="side-dashboard-wrap">${logDashboardHTML()}</div>` : ''}
+      </section>
+      <div class="side-footer"><span>房间 ${esc(s.code)}</span><span>${phaseLabel(g)}</span>${s.hostId === ui.meId ? '<button class="side-rule-btn danger" type="button" data-act="closeRoom">关闭房间</button>' : ''}<button class="side-rule-btn" type="button" data-act="theme">主题</button><button class="side-rule-btn" type="button" data-act="help">规则</button></div>`;
+
+    if (ui.tab === 'log' && logAtBottom) {
+      const body = $('[data-log-body]');
+      if (body) body.scrollTop = body.scrollHeight;
+    }
+    void meP;
+    void cp;
+  }
+
+  function renderLogTab() {
+    const s = ui.state;
+    const g = s.game;
+    const logs = g.log.slice(-70);
+    const maxWorth = Math.max(1, ...s.players.map((p) => Math.max(0, p.netWorth || 0)));
+    const ranked = s.players
+      .slice()
+      .sort((a, b) => (b.netWorth || 0) - (a.netWorth || 0))
+      .map((p, index) => {
+        const tile = BOARD[p.position];
+        const loc = p.bankrupt ? '已出局' : p.inJail ? '监狱中' : (tile ? tile.name : '起点');
+        return `
+          <div class="log-rank-row ${p.id === g.turn.playerId && g.phase !== 'ended' ? 'current' : ''}">
+            <span class="log-rank-no">${index + 1}</span>
+            <span class="log-rank-avatar" style="--player-color:${esc(p.color)}">${esc(p.emoji)}</span>
+            <div class="log-rank-main">
+              <div class="log-rank-name">${esc(p.name)}<small>${esc(loc)}</small></div>
+              <div class="log-rank-bar"><i style="width:${Math.max(3, Math.round(((p.netWorth || 0) / maxWorth) * 100))}%;--player-color:${esc(p.color)}"></i></div>
+            </div>
+            <b>${compactMoney(p.netWorth)}</b>
+          </div>`;
+      }).join('');
+    const rankingBlock = `
+      <div class="log-standings">
+        <div class="log-stand-head"><span>资产排行</span><small>按总资产（扣除贷款）</small></div>
+        ${ranked}
+      </div>`;
+    const preset = BOARD_PRESETS[g.settings.boardSize] || BOARD_PRESETS.large;
+    const setupBlock = `
+      <div class="log-setup">
+        <div><span>本局棋盘</span><b>${preset.name} · ${preset.tiles} 格</b></div>
+        <div><span>城市地产</span><b>${preset.cityCount} 处</b></div>
+        <div><span>银行准备金</span><b>${money(g.settings.bankReserve)}</b></div>
+        <div><span>机会 / 命运</span><b>${preset.chanceCount} / ${preset.fateCount}</b></div>
+      </div>`;
+    if (!logs.length) return `${rankingBlock}<div class="empty-note"><b>牌局尚未开始</b>投掷骰子，开启你的商业版图。</div>${setupBlock}`;
+    return `${rankingBlock}<div class="log-list">${logs.map((entry) => `
+      <div class="log-item ${esc(entry.type)}">
+        <span class="log-ico">${esc(logIcon(entry.type))}</span>
+        <span class="log-txt">${esc(entry.text)}</span>
+        <span class="log-time">${timeText(entry.ts)}</span>
+      </div>`).join('')}</div>${setupBlock}`;
+  }
+
+  function logDashboardHTML() {
+    const g = ui.state.game;
+    const bank = g.bank || { depositRate: 0.02, loanRate: 0.05, liquidity: 0 };
+    const boardPreset = BOARD_PRESETS[g.settings.boardSize] || BOARD_PRESETS.large;
+    return `
+      <div class="log-dashboard">
+        <div class="log-dash-head">
+          <span>牌桌情报</span>
+          <em>${boardPreset.name} · ${g.settings.winMode === 'rounds' ? `${g.settings.roundLimit} 轮资产赛` : '生存赛'} · ${g.settings.turnSeconds ? `${g.settings.turnSeconds}s/回合` : '不限时'} · 初始 ${money(g.settings.startingCash)}</em>
+          <button type="button" data-act="help">规则</button>
+        </div>
+        <div class="log-dash-grid">
+          <div><span>存款利率</span><b class="green">${pct(bank.depositRate)}</b></div>
+          <div><span>贷款利率</span><b class="red">${bank.loanLabel || '3–6%'}</b></div>
+          <div><span>银行资金池</span><b>${money(bank.liquidity)}</b></div>
+          <div><span>公用事业</span><b>+${money(UTILITY_INCOME)}/处</b></div>
+        </div>
+        <div class="log-dash-actions">
+          <button type="button" data-act="openBank" data-mode="deposit">前往银行</button>
+          <button type="button" data-act="tab" data-tab="trade">交易谈判</button>
+        </div>
+        <button class="log-theme-link" type="button" data-act="theme">切换界面主题</button>
+        ${me() && !me().bankrupt && g.phase !== 'ended' ? `<button class="surrender-btn" type="button" data-act="surrender" ${g.auction ? 'disabled' : ''}>认输 · 宣布破产</button>` : ''}
+        <p class="log-dash-note">回到自己的地产可加盖；存款利率随存款量浮动，贷款按 3% / 4.5% / 6% 阶梯计息。</p>
+      </div>`;
+  }
+
+  function renderBankTab() {
+    const s = ui.state;
+    const g = s.game;
+    const p = me();
+    const bank = g.bank || { liquidity: 0, depositRate: 0.02, loanRate: 0.05, deposits: 0, loans: 0, utilization: 0 };
+    const canBank = isNormalPhase(g);
+    const bankAssets = BOARD.filter((tile) => g.properties[tile.i] && g.properties[tile.i].bankOwned);
+    return `
+      <div class="bank-tab">
+        <div class="bank-pool">
+          <div>
+            <span>银行可贷资金池</span>
+            <b>${money(bank.liquidity)}</b>
+          </div>
+          <div class="bank-pool-mark">BANK</div>
+        </div>
+        <div class="bank-rate-panel">
+          <div class="bank-rate-cell deposit">
+            <span>存款利率</span>
+            <b>${pct(bank.depositRate)}</b>
+            <small>每轮 · 动态</small>
+          </div>
+          <div class="bank-rate-cell loan">
+            <span>贷款利率</span>
+            <b>${bank.loanLabel || '3–6%'}</b>
+            <small>阶梯 · 逾期 ${pct(bank.overdueRate || 0.08)}</small>
+          </div>
+        </div>
+        <div class="bank-dynamic">
+          <span>存款总量 <b>${money(bank.deposits || 0)}</b></span>
+          <span>资金利用率 <b>${Math.round((bank.utilization || 0) * 100)}%</b></span>
+        </div>
+        <p class="bank-note">${esc(bank.note || '利率随银行吸收的存款动态浮动。')}</p>
+        <div class="bank-stats">
+          <div><span>我的现金</span><b>${money(p.cash)}</b></div>
+          <div><span>我的存款</span><b class="green">${money(p.deposit)}</b></div>
+          <div><span>贷款本金</span><b class="${p.loan ? 'red' : ''}">${money(p.loan)}</b></div>
+          <div><span>欠息</span><b class="${p.arrears ? 'red' : ''}">${money(p.arrears || 0)}</b></div>
+          <div><span>可借额度</span><b>${money(p.borrowable)}</b></div>
+          <div><span>我的贷款利率</span><b class="${p.loanOverdue ? 'red' : ''}">${p.loan > 0 ? pct(p.loanRate) : '—'}${p.loanOverdue ? ' · 欠息' : ''}</b></div>
+        </div>
+        <div class="bank-actions">
+          <button class="btn btn-primary btn-sm" type="button" data-act="openBank" data-mode="deposit" ${canBank ? '' : 'disabled'}>存款</button>
+          <button class="btn btn-ghost btn-sm" type="button" data-act="openBank" data-mode="withdraw" ${canBank ? '' : 'disabled'}>取款</button>
+          <button class="btn btn-dark btn-sm" type="button" data-act="openBank" data-mode="borrow" ${canBank ? '' : 'disabled'}>贷款</button>
+          <button class="btn btn-ghost btn-sm" type="button" data-act="openBank" data-mode="repay" ${canBank ? '' : 'disabled'}>还款</button>
+        </div>
+        <p class="trade-note">贷款按余额阶梯计息：2 万以内 3%，2–5 万 4.5%，5 万以上 6%。利息每轮先从现金扣、再扣存款；不足部分记为欠息，欠息按 8% 计罚，本金不再滚利息。</p>
+        ${bankAssets.length ? `
+          <div class="bank-assets">
+            <div class="bank-assets-head"><b>银行待售资产</b><span>${bankAssets.length} 处 · 落地可购买</span></div>
+            ${bankAssets.map((tile) => `
+              <button class="bank-asset-row" type="button" data-act="tile" data-index="${tile.i}">
+                <span><i style="--group-color:${esc(tile.color || '#7aaacb')}"></i>${esc(tile.name)}</span>
+                <b>${money(tile.price)}</b>
+              </button>`).join('')}
+          </div>` : ''}
+      </div>`;
+  }
+
+  function tradeSideItems(props, cash) {
+    const items = props.map((tile) => `<span class="trade-chip">${esc(tile.name)}</span>`);
+    if (cash) items.push(`<span class="trade-chip">${money(cash)}</span>`);
+    return items.length ? items.join('') : '<span class="trade-chip">无</span>';
+  }
+
+  function renderTradeTab() {
+    const s = ui.state;
+    const g = s.game;
+    const trade = g.trade;
+    const canTrade = isNormalPhase(g);
+    if (trade) {
+      const from = playerById(trade.fromId);
+      const to = playerById(trade.toId);
+      const fromProps = trade.giveProps.map((i) => BOARD[i]);
+      const toProps = trade.wantProps.map((i) => BOARD[i]);
+      const canRespond = ['awaitRoll', 'awaitEnd'].includes(g.phase);
+      let actions = '';
+      if (trade.toId === ui.meId) {
+        actions = `
+          <button class="btn btn-primary btn-sm" type="button" data-act="tradeAccept" ${canRespond ? '' : 'disabled'}>接受交易</button>
+          <button class="btn btn-ghost btn-sm" type="button" data-act="tradeReject">拒绝</button>`;
+      } else if (trade.fromId === ui.meId) {
+        actions = '<button class="btn btn-ghost btn-sm" type="button" data-act="tradeCancel">取消邀请</button>';
+      }
+      return `
+        <div class="trade-tab">
+          <div class="trade-offer">
+            <div class="trade-parties"><span>${esc(from ? from.name : '—')}</span><span class="trade-arrow">⇄</span><span>${esc(to ? to.name : '—')}</span></div>
+            <div class="trade-items">
+              <div class="trade-side"><b>${esc(from ? from.name : '')} 提供</b>${tradeSideItems(fromProps, trade.giveCash)}</div>
+              <div class="trade-side"><b>${esc(to ? to.name : '')} 提供</b>${tradeSideItems(toProps, trade.wantCash)}</div>
+            </div>
+            ${trade.message ? `<p class="trade-message">“${esc(trade.message)}”</p>` : ''}
+            ${actions ? `<div class="trade-actions">${actions}</div>` : '<p class="trade-note">等待交易双方回应。</p>'}
+          </div>
+          <p class="trade-note">地产可以连同建筑一起交易；抵押地产会连同抵押状态一起转让。邀请有效期约 2 轮。</p>
+        </div>`;
+    }
+
+    if (canTrade) {
+      return `
+        <div class="trade-tab">
+          <div class="empty-note" style="padding:18px 10px 8px"><b>谈判桌上见</b>任何玩家都可以在正常阶段发起交易：用现金和地产交换你需要的街区，对方可以直接接受或拒绝。</div>
+          <button class="btn btn-primary btn-block" type="button" data-act="openTrade">发起交易邀请</button>
+          <p class="trade-note">房间内同时只能保留一笔待回应交易，邀请有效期约 2 轮。对方接受后立即完成资产交割。</p>
+        </div>`;
+    }
+    return `
+      <div class="trade-tab">
+        <div class="empty-note" style="padding:22px 10px 8px"><b>暂无交易邀请</b>当前有购买、卡牌、加盖或拍卖事项待处理，处理完毕后即可发起交易。</div>
+        <button class="btn btn-ghost btn-block" type="button" disabled>暂不可发起交易</button>
+        <p class="trade-note">交易是打破僵局的关键：用一笔现金换下整组街区，或把负担甩给对手。</p>
+      </div>`;
+  }
+
+  function renderAssetsTab() {
+    const s = ui.state;
+    const mine = ownedProps(ui.meId);
+    const meP = me();
+    if (!mine.length) {
+      return `
+        <div class="empty-note"><b>还没有地产</b>落在无主地产上时可以选择买下，或等拍卖时捡漏。</div>
+        <div class="trade-note">现金 ${money(meP ? meP.cash : 0)} · 存款 ${money(meP ? meP.deposit : 0)} · 总资产 ${money(meP ? meP.netWorth : 0)}</div>`;
+    }
+    const groups = new Map();
+    mine.forEach((tile) => {
+      const key = tile.type === 'property' ? tile.group : tile.type;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(tile);
+    });
+    const blocks = [];
+    groups.forEach((tiles, key) => {
+      const meta = key === 'station' ? { name: '车站', color: '#56616b' } : key === 'utility' ? { name: '公用事业', color: '#697f86' } : GROUPS[key];
+      if (!meta) return;
+      const full = tiles.every((tile) => {
+        const groupTiles = tile.type === 'property' ? BOARD.filter((x) => x.group === tile.group) : [tile];
+        return groupTiles.every((x) => s.game.properties[x.i].ownerId === ui.meId);
+      });
+      blocks.push(`
+        <div class="asset-group">
+          <div class="asset-group-head"><span class="asset-swatch" style="--group-color:${meta.color}"></span><span class="asset-group-name">${esc(meta.name)}</span><span class="asset-group-count">${tiles.length} 处${full && key !== 'station' && key !== 'utility' ? ' · 成套' : ''}</span></div>
+          ${tiles.map((tile) => {
+            const prop = s.game.properties[tile.i];
+            const lv = tile.type === 'property' ? LEVEL_NAMES[prop.level] : (tile.type === 'station' ? '车站' : '公用');
+            return `<button class="asset-row ${prop.mortgaged ? 'mortgaged' : ''}" type="button" data-act="tile" data-index="${tile.i}">
+              <span class="asset-dot" style="--group-color:${meta.color}"></span>
+              <span class="asset-name">${esc(tile.name)}</span>
+              <span class="asset-lv">${prop.mortgaged ? '已抵押' : lv}</span>
+            </button>`;
+          }).join('')}
+        </div>`);
+    });
+    return `
+      <div class="asset-group" style="margin-bottom:8px">
+        <div class="trade-note" style="margin:0 0 4px">现金 <b style="color:#2f624d">${money(meP.cash)}</b> · 存款 <b style="color:#2f624d">${money(meP.deposit)}</b> · 负债 <b style="color:#a44738">${money(meP.loan)}</b> · 总资产 <b style="color:#2f624d">${money(meP.netWorth)}</b></div>
+      </div>
+      ${blocks.join('')}
+      <p class="trade-note">点击地产可以查看地契、建造、抵押或赎回。</p>`;
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* 弹窗系统                                                           */
+  /* ------------------------------------------------------------------ */
+
+  function modalHeader(config) {
+    return `
+      <div class="modal-head">
+        <div>
+          ${config.eyebrow ? `<p class="modal-eyebrow">${esc(config.eyebrow)}</p>` : ''}
+          <h2 class="modal-title">${config.title || ''}</h2>
+          ${config.sub ? `<p class="modal-sub">${config.sub}</p>` : ''}
+        </div>
+        ${config.dismissible ? '<button class="modal-close" type="button" data-act="closeModal" aria-label="关闭">×</button>' : ''}
+      </div>`;
+  }
+
+  function modalShell(config) {
+    return `
+      <div class="modal-backdrop" data-act="closeModal" data-backdrop="1">
+        <div class="modal-card ${config.wide ? 'wide' : ''} ${config.narrow ? 'narrow' : ''}" role="dialog" aria-modal="true" aria-label="${esc(config.title || '对话框')}">
+          ${modalHeader(config)}
+          <div class="modal-body">${config.body || ''}</div>
+          ${config.foot ? `<div class="modal-foot">${config.foot}</div>` : ''}
+        </div>
+      </div>`;
+  }
+
+  function decisionForState() {
+    const s = ui.state;
+    if (!s || !s.game) return null;
+    const g = s.game;
+    if (g.phase === 'ended') {
+      if (ui.gameoverDismissed) return null;
+      return { type: 'gameover', key: `gameover:${g.winnerId}:${g.endReason}:${g.bankWon ? 'bank' : 'player'}` };
+    }
+    if (g.pending && g.pending.type === 'card') {
+      return { type: 'card', key: `card:${g.pending.card.id}:${g.pending.playerId}` };
+    }
+    if (g.pending && g.pending.type === 'purchase' && g.pending.playerId === ui.meId) {
+      return { type: 'purchase', key: `purchase:${g.pending.tileIndex}:${me().cash}` };
+    }
+    if (g.pending && g.pending.type === 'upgrade' && g.pending.playerId === ui.meId) {
+      return { type: 'upgrade', key: `upgrade:${g.pending.tileIndex}:${g.pending.cost}:${me().cash}` };
+    }
+    if (g.pending && g.pending.type === 'debt' && g.pending.debtorId === ui.meId) {
+      return { type: 'debt', key: `debt:${g.pending.amount}:${me().cash}:${me().deposit}:${me().loan}` };
+    }
+    if (g.auction) {
+      return { type: 'auction', key: `auction:${g.auction.turnId}:${g.auction.highestBid}:${g.auction.passedIds.join(',')}` };
+    }
+    return null;
+  }
+
+  function renderModals() {
+    const root = $('#modalRoot');
+    if (!ui.state) {
+      if (ui.manualModal && ui.manualModal.type === 'help') {
+        root.innerHTML = helpModal();
+        root.dataset.sig = 'help';
+        ui.modalSig = 'help';
+        return;
+      }
+      root.innerHTML = '';
+      ui.modalSig = '';
+      return;
+    }
+    const decision = decisionForState();
+    if (decision) {
+      if (ui.manualModal) ui.manualModal = null;
+      const sig = `${decision.key}:${ui.state.serverTime || ''}`;
+      // 拍卖每次状态更新都需要刷新；其他决策只在关键值变化时刷新。
+      const stableSig = decision.key;
+      if (!ui.forceModal && root.dataset.sig === stableSig && root.firstElementChild) return;
+      root.dataset.sig = stableSig;
+      ui.modalSig = stableSig;
+      ui.forceModal = false;
+      root.innerHTML = modalFor(decision.type);
+      return;
+    }
+
+    if (!ui.manualModal) {
+      root.innerHTML = '';
+      root.dataset.sig = '';
+      ui.modalSig = '';
+      return;
+    }
+
+    const manual = ui.manualModal;
+    if ((manual.type === 'tradeCreate' || manual.type === 'bank') && root.firstElementChild && !ui.forceModal) return;
+    const sig = manualSignature(manual);
+    if (root.dataset.sig === sig && root.firstElementChild && !ui.forceModal) return;
+    root.dataset.sig = sig;
+    ui.modalSig = sig;
+    ui.forceModal = false;
+    root.innerHTML = modalFor(manual.type, manual.payload);
+  }
+
+  function manualSignature(manual) {
+    const s = ui.state;
+    const g = s.game;
+    if (!manual) return '';
+    if (manual.type === 'tile') {
+      const index = manual.payload.index;
+      const prop = g.properties[index];
+      return `tile:${index}:${prop ? `${prop.ownerId}:${prop.level}:${prop.mortgaged}` : ''}:${me().cash}:${g.phase}:${g.turn.playerId}`;
+    }
+    if (manual.type === 'tradeCreate') {
+      return `tradeCreate:${ui.tradeTargetId}:${me().cash}:${g.turn.playerId}:${ui.forceModal ? Math.random() : ''}`;
+    }
+    if (manual.type === 'bank') {
+      return `bank:${ui.bankMode}:${me().cash}:${me().deposit}:${me().loan}:${g.bank ? g.bank.liquidity : 0}`;
+    }
+    if (manual.type === 'player') return `player:${manual.payload.id}:${g.turn.playerId}`;
+    if (manual.type === 'help') return 'help';
+    return manual.type;
+  }
+
+  function modalFor(type, payload) {
+    if (type === 'purchase') return purchaseModal();
+    if (type === 'upgrade') return upgradeModal();
+    if (type === 'card') return cardModal();
+    if (type === 'debt') return debtModal();
+    if (type === 'auction') return auctionModal();
+    if (type === 'gameover') return gameoverModal();
+    if (type === 'tile') return tileModal(payload.index);
+    if (type === 'tradeCreate') return tradeCreateModal();
+    if (type === 'bank') return bankModal();
+    if (type === 'player') return playerModal(payload.id);
+    if (type === 'help') return helpModal();
+    return '';
+  }
+
+  function deedBanner(tile, prop, owner, compact) {
+    const meta = groupFor(tile);
+    const color = meta ? meta.color : '#8a5a3b';
+    const currentRent = prop && owner ? rentFor(tile, prop, owner) : (tile.rent || 0);
+    return `
+      <div class="deed-banner" style="--deed-color:${color}">
+        <div class="deed-color"></div>
+        <div class="deed-top">
+          <div>
+            <h3 class="deed-name">${esc(tile.name)}</h3>
+            <p class="deed-group">${esc(formatGroupName(tile))}${tile.type === 'property' ? ' · PROPERTY DEED' : tile.type === 'station' ? ' · TRANSIT' : ' · UTILITY'}</p>
+          </div>
+          <div class="deed-price">${money(tile.price)}<small>地价</small></div>
+        </div>
+        ${compact ? '' : `
+        <div class="deed-stats">
+          <div class="deed-stat"><span>当前租金</span><b>${money(currentRent)}</b></div>
+          <div class="deed-stat"><span>${tile.type === 'property' ? '建造费用' : '抵押价值'}</span><b>${tile.type === 'property' ? money(D.getBuildCost(tile)) : money(D.getMortgageValue(tile))}</b></div>
+          <div class="deed-stat"><span>状态</span><b>${prop && prop.mortgaged ? '已抵押' : prop && prop.ownerId ? '持有中' : '无主'}</b></div>
+        </div>`}
+      </div>`;
+  }
+
+  function rentFor(tile, prop, owner) {
+    const s = ui.state;
+    const g = s.game;
+    if (tile.type === 'station') {
+      const count = ownedProps(owner.id).filter((t) => t.type === 'station').length;
+      return STATION_RENTS[Math.max(0, Math.min(3, count - 1))] || 0;
+    }
+    if (tile.type === 'utility') {
+      const count = ownedProps(owner.id).filter((t) => t.type === 'utility').length;
+      return count >= 2 ? 20 * 7 : 8 * 7;
+    }
+    if (prop.mortgaged) return 0;
+    if (prop.level > 0) return tile.rent * RENT_MULTIPLIERS[prop.level];
+    const groupTiles = BOARD.filter((t) => t.group === tile.group);
+    const full = groupTiles.every((t) => {
+      const p = g.properties[t.i];
+      return p.ownerId === owner.id && !p.mortgaged;
+    });
+    return tile.rent * (full ? 2 : 1);
+  }
+
+  function rentRows(tile, prop, owner) {
+    const s = ui.state;
+    const g = s.game;
+    if (tile.type === 'station') {
+      return STATION_RENTS.map((rent, i) => `
+        <div class="rent-row ${owner && ownedProps(owner.id).filter((t) => t.type === 'station').length === i + 1 ? 'active' : ''}">
+          <span>拥有 ${i + 1} 座车站</span><span></span><span>${money(rent)}</span>
+        </div>`).join('');
+    }
+    if (tile.type === 'utility') {
+      return `
+        <div class="rent-row ${owner && ownedProps(owner.id).filter((t) => t.type === 'utility').length === 1 ? 'active' : ''}"><span>拥有 1 家公用事业</span><span>骰子 × 8</span><span>${money(8 * 7)} 起</span></div>
+        <div class="rent-row ${owner && ownedProps(owner.id).filter((t) => t.type === 'utility').length >= 2 ? 'active' : ''}"><span>拥有 2 家公用事业</span><span>骰子 × 20</span><span>${money(20 * 7)} 起</span></div>`;
+    }
+    const groupTiles = BOARD.filter((t) => t.group === tile.group);
+    const full = owner && groupTiles.every((t) => {
+      const p = g.properties[t.i];
+      return p.ownerId === owner.id && !p.mortgaged;
+    });
+    return RENT_MULTIPLIERS.map((multiplier, level) => {
+      const base = tile.rent * (level === 0 && full ? 2 : 1);
+      return `
+        <div class="rent-row ${prop && prop.level === level ? 'active' : ''}">
+          <span>${LEVEL_NAMES[level]}${level === 0 && full ? '（成套 ×2）' : ''}</span>
+          <span>${level === 0 ? '基础' : `×${multiplier}`}</span>
+          <span>${money(base * multiplier)}</span>
+        </div>`;
+    }).join('');
+  }
+
+  function purchaseModal() {
+    const s = ui.state;
+    const g = s.game;
+    const pending = g.pending;
+    const tile = BOARD[pending.tileIndex];
+    const cash = me().cash;
+    const canBuy = cash >= tile.price;
+    return modalShell({
+      eyebrow: 'LANDED · MAKE A DEAL',
+      title: '买下这块地吗？',
+      sub: `落在「${esc(tile.name)}」· ${esc(formatGroupName(tile))}`,
+      dismissible: false,
+      body: `
+        ${deedBanner(tile, g.properties[tile.i], null, false)}
+        <div class="money-row" style="margin-top:14px">
+          <div><div class="label">你的现金</div><div class="value ${canBuy ? '' : 'danger'}">${money(cash)}</div></div>
+          <div style="text-align:right"><div class="label">成交后余额</div><div class="value ${canBuy ? '' : 'danger'}">${money(cash - tile.price)}</div></div>
+        </div>
+        ${canBuy ? '<p class="modal-note">买下后，其他玩家落在该格需要支付租金；再次回到这里即可加盖，集齐同色街区后空地租金翻倍。</p>' : '<p class="modal-note" style="color:#a44738">现金不足，无法购买。放弃后该地产将进入拍卖，所有玩家均可竞拍。</p>'}
+      `,
+      foot: `
+        <button class="btn btn-primary" type="button" data-act="buy" ${canBuy ? '' : 'disabled'}>购买 ${money(tile.price)}</button>
+        <button class="btn btn-ghost" type="button" data-act="decline">放弃并拍卖</button>`
+    });
+  }
+
+  function upgradeModal() {
+    const s = ui.state;
+    const g = s.game;
+    const pending = g.pending;
+    const tile = BOARD[pending.tileIndex];
+    const prop = g.properties[tile.i];
+    const owner = playerById(prop.ownerId);
+    const currentRent = owner ? rentFor(tile, prop, owner) : 0;
+    const nextRent = tile.rent * RENT_MULTIPLIERS[pending.nextLevel];
+    const canPay = me().cash >= pending.cost;
+    return modalShell({
+      eyebrow: 'DEVELOPMENT · 加盖',
+      title: '回到自己的街区',
+      sub: `「${esc(tile.name)}」· ${esc(LEVEL_NAMES[prop.level])} → ${esc(LEVEL_NAMES[pending.nextLevel])}`,
+      dismissible: false,
+      body: `
+        ${deedBanner(tile, prop, owner, true)}
+        <div class="upgrade-visual">
+          <div class="upgrade-step">
+            <span>当前</span>
+            <b>${esc(LEVEL_NAMES[prop.level])}</b>
+            <small>租金 ${money(currentRent)}</small>
+          </div>
+          <div class="upgrade-arrow">→</div>
+          <div class="upgrade-step next">
+            <span>加盖后</span>
+            <b>${esc(LEVEL_NAMES[pending.nextLevel])}</b>
+            <small>租金 ${money(nextRent)}</small>
+          </div>
+        </div>
+        <div class="money-row">
+          <div><div class="label">加盖费用</div><div class="value">${money(pending.cost)}</div></div>
+          <div style="text-align:right"><div class="label">你的现金</div><div class="value ${canPay ? '' : 'danger'}">${money(me().cash)}</div></div>
+        </div>
+        <p class="modal-note">加盖后，其他玩家经过这里要支付更高的租金。每处地产最高可升级至「庄园」。</p>
+      `,
+      foot: `
+        <button class="btn btn-primary" type="button" data-act="upgrade" ${canPay ? '' : 'disabled'}>加盖 ${money(pending.cost)}</button>
+        <button class="btn btn-ghost" type="button" data-act="skipUpgrade">暂不开发</button>`
+    });
+  }
+
+  function cardModal() {
+    const s = ui.state;
+    const g = s.game;
+    const pending = g.pending;
+    const card = pending.card;
+    const isMine = pending.playerId === ui.meId;
+    const p = playerById(pending.playerId);
+    const chance = pending.deck === 'chance';
+    return modalShell({
+      eyebrow: chance ? 'CHANCE · 机会' : 'FATE · 命运',
+      title: chance ? '机会卡' : '命运卡',
+      sub: `${esc(p ? p.name : '玩家')} 抽到了一张${chance ? '机会' : '命运'}卡`,
+      dismissible: false,
+      narrow: true,
+      body: `
+        <div class="draw-wrap">
+          <div class="draw-card ${chance ? '' : 'fate'}">
+            <span class="draw-deck">${chance ? 'CHANCE' : 'FATE'} · ${esc(card.id.toUpperCase())}</span>
+            <span class="draw-symbol">${chance ? '?' : '命'}</span>
+            <div>
+              <div class="draw-title">${esc(card.title)}</div>
+              <p class="draw-text">${esc(card.text)}</p>
+            </div>
+            <span class="draw-wait">${isMine ? '翻开后立即执行' : '等待对方翻开'}</span>
+          </div>
+          <div class="draw-owner"><i style="--player-color:${esc(p ? p.color : '#c95347')}">${esc(p ? p.emoji : '?')}</i>${esc(p ? p.name : '')}</div>
+        </div>`,
+      foot: isMine
+        ? '<button class="btn btn-primary" type="button" data-act="cardAck">收下并执行</button>'
+        : '<button class="btn btn-ghost" type="button" disabled>等待对方执行</button>'
+    });
+  }
+
+  function debtModal() {
+    const s = ui.state;
+    const g = s.game;
+    const debt = g.pending;
+    const p = me();
+    const creditor = debt.creditorId ? playerById(debt.creditorId) : null;
+    const cash = p.cash;
+    const shortfall = Math.max(0, debt.amount - cash);
+    const progress = Math.min(100, Math.round((cash / Math.max(1, debt.amount)) * 100));
+    const owned = ownedProps(ui.meId);
+    const borrowNeed = Math.min(
+      p.borrowable,
+      Math.max(BANK_MIN_LOAN, Math.ceil(shortfall / BANK_STEP) * BANK_STEP)
+    );
+    const canBorrow = p.borrowable >= BANK_MIN_LOAN && borrowNeed >= BANK_MIN_LOAN;
+    const rows = owned.map((tile) => {
+      const prop = g.properties[tile.i];
+      if (prop.level > 0) {
+        const groupTiles = BOARD.filter((t) => t.group === tile.group);
+        const levels = groupTiles.map((t) => g.properties[t.i].level);
+        const canSell = prop.level === Math.max(...levels);
+        const refund = Math.floor(D.getBuildCost(tile) / 2);
+        return `
+          <div class="asset-sell-row">
+            <span class="asset-dot" style="--group-color:${esc(groupFor(tile)?.color || '#8a5a3b')}"></span>
+            <div class="asset-sell-info"><div class="asset-sell-name">${esc(tile.name)}</div><div class="asset-sell-meta">${esc(LEVEL_NAMES[prop.level])} · 出售一级 +${money(refund)}</div></div>
+            <button class="btn btn-ghost btn-sm" type="button" data-act="sellHouse" data-index="${tile.i}" ${canSell ? '' : 'disabled'}>卖 1 级</button>
+          </div>`;
+      }
+      if (prop.mortgaged) {
+        return `
+          <div class="asset-sell-row">
+            <span class="asset-dot" style="--group-color:${esc(groupFor(tile)?.color || '#8a5a3b')}"></span>
+            <div class="asset-sell-info"><div class="asset-sell-name">${esc(tile.name)}</div><div class="asset-sell-meta">已抵押 · 不可再次抵押</div></div>
+            <button class="btn btn-ghost btn-sm" type="button" disabled>已抵押</button>
+          </div>`;
+      }
+      let canMortgage = true;
+      if (tile.type === 'property') {
+        const levels = BOARD.filter((t) => t.group === tile.group).map((t) => g.properties[t.i].level);
+        canMortgage = !levels.some((lv) => lv > 0);
+      }
+      return `
+        <div class="asset-sell-row">
+          <span class="asset-dot" style="--group-color:${esc(groupFor(tile)?.color || '#8a5a3b')}"></span>
+          <div class="asset-sell-info"><div class="asset-sell-name">${esc(tile.name)}</div><div class="asset-sell-meta">抵押 +${money(D.getMortgageValue(tile))}</div></div>
+          <button class="btn btn-ghost btn-sm" type="button" data-act="mortgage" data-index="${tile.i}" ${canMortgage ? '' : 'disabled'}>抵押</button>
+        </div>`;
+    }).join('');
+
+    return modalShell({
+      eyebrow: 'DEBT · SETTLEMENT',
+      title: '需要筹措资金',
+      sub: `应支付 ${esc(creditor ? creditor.name : '银行')} · ${esc(debt.reason)}`,
+      dismissible: false,
+      body: `
+        <div class="decision-hero">
+          <span class="decision-icon">¥</span>
+          <div>
+            <p class="decision-title">还差 ${money(shortfall)}</p>
+            <p class="decision-text">现金不足以支付欠款。请抵押地产或出售建筑筹钱；如果无论如何都无法偿还，只能宣布破产。</p>
+          </div>
+        </div>
+        <div class="money-row">
+          <div><div class="label">应付总额</div><div class="value danger">${money(debt.amount)}</div></div>
+          <div style="text-align:right"><div class="label">当前现金</div><div class="value">${money(cash)}</div></div>
+        </div>
+        <div class="pay-progress"><i style="width:${progress}%"></i></div>
+        <div class="debt-bank">
+          <div class="debt-bank-head"><b>银行救援</b><span>存款 ${money(p.deposit)} · 可借 ${money(p.borrowable)}</span></div>
+          <div class="debt-bank-actions">
+            <button class="btn btn-ghost btn-sm" type="button" data-act="debtBankWithdraw" ${p.deposit > 0 ? '' : 'disabled'}>取出全部存款 +${money(p.deposit)}</button>
+            <button class="btn btn-dark btn-sm" type="button" data-act="debtBankBorrow" ${canBorrow ? '' : 'disabled'}>借入 ${money(canBorrow ? borrowNeed : 0)}</button>
+          </div>
+          <p class="trade-note">借款会立即到账，但每轮按当前 ${pct(ui.state.game.bank.loanRate)} 利率计入本金；取款受银行可贷资金限制。</p>
+        </div>
+        <div class="asset-sell-list">${rows || '<div class="empty-note" style="padding:14px">名下没有可变卖的资产。</div>'}</div>
+        ${ui.bankruptConfirm ? `
+          <div class="money-row" style="margin-top:12px;background:rgba(201,83,71,.1);border:1px solid rgba(201,83,71,.24)">
+            <div><div class="label">确认破产</div><div class="value danger">所有资产将${creditor ? `移交给 ${esc(creditor.name)}` : '被银行收回'}，你将退出本局。</div></div>
+          </div>` : ''}
+      `,
+      foot: `
+        ${cash >= debt.amount ? '<button class="btn btn-primary" type="button" data-act="payDebt">支付并继续</button>' : '<button class="btn btn-primary" type="button" disabled>现金仍不足</button>'}
+        <button class="btn btn-danger" type="button" data-act="bankrupt">${ui.bankruptConfirm ? '确认破产' : '宣布破产'}</button>
+        ${ui.bankruptConfirm ? '<button class="btn btn-ghost" type="button" data-act="cancelBankrupt">返回</button>' : ''}
+      `
+    });
+  }
+
+  function auctionModal() {
+    const s = ui.state;
+    const g = s.game;
+    const a = g.auction;
+    if (!a) return '';
+    const tile = BOARD[a.tileIndex];
+    const prop = g.properties[a.tileIndex];
+    const owner = prop.ownerId ? playerById(prop.ownerId) : null;
+    const bidder = playerById(a.turnId);
+    const min = a.highestBid ? a.highestBid + AUCTION_STEP : AUCTION_MIN;
+    const myBidTurn = a.turnId === ui.meId;
+    const mine = me();
+    const passed = (id) => a.passedIds.includes(id);
+    const rows = a.eligibleIds.map((id) => {
+      const p = playerById(id);
+      if (!p) return '';
+      const isPassed = passed(id);
+      const isCurrent = id === a.turnId;
+      const bid = a.highestBidderId === id ? money(a.highestBid) : '';
+      return `
+        <div class="bidder-row ${isCurrent ? 'current' : ''} ${isPassed ? 'passed' : ''}">
+          <span class="avatar" style="--player-color:${esc(p.color)}">${esc(p.emoji)}</span>
+          <span class="name">${esc(p.name)}${id === ui.meId ? '（你）' : ''}</span>
+          <span class="status">${isPassed ? '已放弃' : isCurrent ? '出价中' : '等待'}</span>
+          <span class="bid">${bid}</span>
+        </div>`;
+    }).join('');
+    const history = a.bids.slice(-8).map((bid) => {
+      const p = playerById(bid.playerId);
+      return `<span class="bid-history">${esc(p ? p.name : '?')} ${money(bid.amount)}</span>`;
+    }).join('');
+    return modalShell({
+      eyebrow: 'AUCTION · LIVE',
+      title: `竞拍「${esc(tile.name)}」`,
+      sub: `流拍地产公开拍卖 · 起拍 ${money(AUCTION_MIN)} · 每次加价至少 ${money(AUCTION_STEP)}`,
+      dismissible: false,
+      body: `
+        ${deedBanner(tile, prop, owner, true)}
+        <div class="auction-head" style="margin-top:14px">
+          <div><div class="auction-price">${money(a.highestBid || 0)}<small> 当前最高</small></div></div>
+          <div class="auction-min">${a.highestBidderId ? `领先：${esc(playerById(a.highestBidderId)?.name || '')}` : '尚无出价'}<br>最低下一口 ${money(min)}</div>
+        </div>
+        <div class="bidder-list">${rows}</div>
+        ${history ? `<div class="auction-log">${history}</div>` : ''}
+        ${myBidTurn ? `
+          <div class="bid-controls">
+            <input id="bidAmount" type="number" min="${min}" step="${AUCTION_STEP}" value="${min}" ${mine.cash < min ? 'disabled' : ''}>
+            <button class="btn btn-primary btn-sm" type="button" data-act="bid" ${mine.cash < min ? 'disabled' : ''}>出价</button>
+            <button class="btn btn-ghost btn-sm" type="button" data-act="passBid" ${a.highestBidderId === ui.meId ? 'disabled' : ''}>放弃</button>
+          </div>
+          <p class="auction-wait">${mine.cash < min ? `现金不足 ${money(min)}，只能放弃。` : `你当前现金 ${money(mine.cash)}，出价不可超过现金。`}</p>
+        ` : `
+          <p class="auction-wait">正在等待 <b>${esc(bidder ? bidder.name : '玩家')}</b> 出价或放弃。${bidder && !bidder.online ? ' 对方当前离线。' : ''}</p>
+        `}
+      `,
+      foot: `<p class="modal-note" style="margin-right:auto">拍卖所得归银行。出价最高者获得地契，其他人不承担费用。</p>`
+    });
+  }
+
+  function gameoverModal() {
+    const s = ui.state;
+    const g = s.game;
+    const winner = playerById(g.winnerId);
+    const bankWon = Boolean(g.bankWon);
+    const ranking = (g.ranking || []).map((id) => playerById(id)).filter(Boolean);
+    const isHost = s.hostId === ui.meId;
+    const reasonText = bankWon
+      ? '终局结算后资不抵债，银行接管本局。'
+      : g.endReason === 'rounds'
+        ? `已完成 ${g.settings.roundLimit} 轮，总资产最高者获胜。`
+        : g.endReason === 'sole'
+          ? '其他玩家全部破产，最后存活者接管整座城市。'
+          : '牌局结束。';
+    const confetti = Array.from({ length: 24 }).map((_, i) => {
+      const colors = ['#d2b06a', '#c95347', '#3d8a60', '#356aa8', '#f0d69a'];
+      return `<i style="left:${(i * 37) % 100}%;--c:${colors[i % colors.length]};--dur:${2.2 + (i % 5) * .4}s;--delay:${(i % 8) * .16}s"></i>`;
+    }).join('');
+    return modalShell({
+      eyebrow: 'GAME OVER · FINAL STANDINGS',
+      title: '终局',
+      sub: reasonText,
+      dismissible: true,
+      body: `
+        <div class="winner-hero ${bankWon ? 'bank-winner' : ''}">
+          <div class="confetti">${confetti}</div>
+          <div class="winner-crown">${bankWon ? '🏦' : '♛'}</div>
+          <p class="winner-kicker">${bankWon ? 'BANK WINS' : 'WINNER'}</p>
+          <h3 class="winner-name">${bankWon ? '银行' : esc(winner ? winner.name : '无人胜出')}</h3>
+          <p class="winner-sub">${bankWon ? '笑到最后的不是玩家，是银行。' : `总资产 ${money(winner ? winner.netWorth : 0)} · 现金 ${money(winner ? winner.cash : 0)} ${winner && winner.getOutCards ? `· 出狱卡 ×${winner.getOutCards}` : ''}`}</p>
+        </div>
+        <div class="podium">
+          ${ranking.map((p, index) => `
+            <div class="podium-row ${index === 0 && !bankWon ? 'first' : ''}">
+              <span class="podium-rank">${index + 1}</span>
+              <span class="podium-avatar" style="--player-color:${esc(p.color)}">${esc(p.emoji)}</span>
+              <div><span class="podium-name">${esc(p.name)}</span><span class="podium-tag">${p.bankrupt ? '破产淘汰' : p.id === ui.meId ? '你' : '存活'}</span></div>
+              <div class="podium-value"><b>${money(p.netWorth)}</b><span>现金 ${money(p.cash)}${p.deposit ? ` · 存 ${money(p.deposit)}` : ''}${p.loan ? ` · 贷 ${money(p.loan)}` : ''}</span></div>
+            </div>`).join('')}
+        </div>`,
+      foot: isHost
+        ? '<button class="btn btn-ghost" type="button" data-act="closeModal">查看棋盘</button><button class="btn btn-primary" type="button" data-act="again">再来一局</button>'
+        : '<button class="btn btn-ghost" type="button" data-act="closeModal">查看棋盘</button><button class="btn btn-primary" type="button" disabled>等待房主再开一局</button>'
+    });
+  }
+
+  function tileModal(index) {
+    const s = ui.state;
+    const g = s.game;
+    const tile = BOARD[index];
+    if (!tile) return '';
+    const prop = g.properties[index];
+    const owner = prop && prop.ownerId ? playerById(prop.ownerId) : null;
+    const meta = groupFor(tile);
+    const ownerColor = owner ? owner.color : 'transparent';
+    const isMine = owner && owner.id === ui.meId;
+    const canManage = isMine && g.turn.playerId === ui.meId && ['awaitRoll', 'awaitEnd', 'debt'].includes(g.phase);
+    const canBuildHere = ['awaitRoll', 'awaitEnd'].includes(g.phase) && !g.pending && !g.auction;
+    let actions = '';
+    let rentSection = '';
+
+    if (['property', 'station', 'utility'].includes(tile.type)) {
+      rentSection = `
+        <div class="rent-table">${rentRows(tile, prop, owner)}</div>
+        <div class="owner-line">
+          <span>业主</span>
+          ${owner
+            ? `<span class="owner-chip"><i style="--owner-color:${esc(ownerColor)}">${esc(owner.emoji)}</i>${esc(owner.name)}</span>`
+            : '<span class="owner-chip" style="padding-left:8px">银行 · 无主</span>'}
+          ${prop.mortgaged ? '<span class="mini-tag red">已抵押</span>' : ''}
+        </div>
+        ${tile.type === 'utility' && owner ? `
+          <div class="utility-income">
+            <span>每轮经营收益</span>
+            <b>${money(ownedProps(owner.id).filter((t) => t.type === 'utility' && !g.properties[t.i].mortgaged).length * UTILITY_INCOME)}</b>
+            <small>每处未抵押公用事业每轮 +${money(UTILITY_INCOME)}</small>
+          </div>` : ''}`;
+
+      if (canManage) {
+        if (tile.type === 'property') {
+          const groupTiles = BOARD.filter((t) => t.group === tile.group);
+          const ownedGroup = groupTiles.filter((t) => g.properties[t.i].ownerId === ui.meId);
+          const levels = groupTiles.map((t) => g.properties[t.i].level);
+          const ownedLevels = ownedGroup.map((t) => g.properties[t.i].level);
+          const minOwned = ownedLevels.length ? Math.min(...ownedLevels) : 0;
+          const cost = D.getBuildCost(tile);
+          const evenOk = ownedGroup.length <= 1 || prop.level <= minOwned;
+          const canBuild = canBuildHere && !prop.mortgaged && prop.level < 4 && evenOk && me().cash >= cost;
+          const canSell = prop.level > 0;
+          const buildLabel = prop.level >= 4 ? '已达最高等级' : `加盖${LEVEL_NAMES[prop.level + 1]} ${money(cost)}`;
+          actions += `<button class="btn btn-primary btn-sm" type="button" data-act="build" data-index="${tile.i}" ${canBuild ? '' : 'disabled'}>${buildLabel}</button>`;
+          if (prop.level > 0) {
+            const refund = Math.floor(D.getBuildCost(tile) / 2);
+            actions += `<button class="btn btn-ghost btn-sm" type="button" data-act="sellHouse" data-index="${tile.i}" ${canSell ? '' : 'disabled'}>出售一级 +${money(refund)}</button>`;
+          }
+          if (!prop.mortgaged) {
+            const groupHouses = levels.some((lv) => lv > 0);
+            actions += `<button class="btn btn-ghost btn-sm" type="button" data-act="mortgage" data-index="${tile.i}" ${groupHouses ? 'disabled' : ''}>抵押 +${money(D.getMortgageValue(tile))}</button>`;
+          }
+          if (!canBuild && prop.level < 4) {
+            const reason = prop.mortgaged
+              ? '抵押中的地产不能加盖。'
+              : !evenOk
+                ? '同组已拥有地产需要均衡加盖，请先升级等级较低的地产。'
+                : me().cash < cost
+                  ? `现金不足，加盖需要 ${money(cost)}。`
+                  : '当前阶段无法加盖。';
+            actions += `<p class="modal-note" style="width:100%;margin-top:3px">${esc(reason)}</p>`;
+          }
+        } else if (!prop.mortgaged) {
+          actions += `<button class="btn btn-ghost btn-sm" type="button" data-act="mortgage" data-index="${tile.i}">抵押 +${money(D.getMortgageValue(tile))}</button>`;
+        }
+        if (prop.mortgaged) {
+          const redeem = D.getRedeemCost(tile);
+          actions += `<button class="btn btn-primary btn-sm" type="button" data-act="redeem" data-index="${tile.i}" ${canBuildHere && me().cash >= redeem ? '' : 'disabled'}>赎回 ${money(redeem)}</button>`;
+        }
+        if (!actions) actions = '<p class="modal-note">当前没有可执行的操作。</p>';
+        else actions = `<div class="property-actions">${actions}</div>`;
+      } else if (isMine) {
+        actions = '<p class="modal-note">只有在你的回合（或处理债务时）才能管理这处地产。</p>';
+      }
+    } else {
+      rentSection = `<p class="modal-note" style="margin-top:12px">${esc(tile.desc || '这是一格特殊区域，落在上面会触发对应效果。')}</p>`;
+    }
+
+    const title = ['property', 'station', 'utility'].includes(tile.type) ? '地契' : '格子详情';
+    return modalShell({
+      eyebrow: meta ? `${meta.name} · DEED` : 'BOARD SPACE',
+      title,
+      sub: `${esc(tile.name)} · 第 ${tile.i} 格`,
+      dismissible: true,
+      body: `
+        ${deedBanner(tile, prop, owner, false)}
+        ${rentSection}
+        ${actions}
+      `,
+      foot: '<button class="btn btn-ghost" type="button" data-act="closeModal">关闭</button>'
+    });
+  }
+
+  function bankMaxFor(mode) {
+    const s = ui.state;
+    const g = s.game;
+    const p = me();
+    const bank = g.bank || { liquidity: 0 };
+    if (mode === 'deposit') return p.cash;
+    if (mode === 'withdraw') return Math.min(p.deposit, bank.liquidity);
+    if (mode === 'borrow') return p.borrowable;
+    if (mode === 'repay') return Math.min(p.cash, p.loan + (p.arrears || 0));
+    return 0;
+  }
+
+  function bankModal() {
+    const s = ui.state;
+    const g = s.game;
+    const p = me();
+    const bank = g.bank || { liquidity: 0, depositRate: 0.02, loanRate: 0.05, deposits: 0, loans: 0, utilization: 0 };
+    const mode = ui.bankMode || 'deposit';
+    const modeMeta = {
+      deposit: { title: '存入现金', hint: `存款每轮按当前 ${pct(bank.depositRate)} 利率生息，资金进入银行可贷资金池。`, action: 'bankDeposit', min: 100, step: BANK_STEP },
+      withdraw: { title: '取回存款', hint: '取款会减少银行可贷资金；若资金已被贷出，可能暂时无法取出。', action: 'bankWithdraw', min: 1, step: 1 },
+      borrow: { title: '申请贷款', hint: '贷款按余额阶梯计息：2 万以内 3%，2–5 万 4.5%，5 万以上 6%。利息每轮从现金/存款扣；不足记欠息，按 8% 计罚。', action: 'bankBorrow', min: BANK_MIN_LOAN, step: BANK_STEP },
+      repay: { title: '偿还贷款', hint: '还款优先冲抵欠息，再冲抵本金；本金可以继续欠着，不会被强制平账。欠息按 8% 计罚。', action: 'bankRepay', min: 100, step: 1 }
+    }[mode] || {};
+    const max = Math.max(0, Math.floor(bankMaxFor(mode)));
+    const disabled = max < modeMeta.min || !['awaitRoll', 'awaitEnd'].includes(g.phase) || Boolean(g.pending) || Boolean(g.auction);
+    return modalShell({
+      eyebrow: 'CITY BANK · 银行',
+      title: '城市银行',
+      sub: `资金池 ${money(bank.liquidity)} · 存款池 ${money(bank.deposits || 0)} · 阶梯贷款利率`,
+      dismissible: true,
+      wide: true,
+      body: `
+        <div class="bank-live-rates">
+          <div><span>存款利率</span><b>${pct(bank.depositRate)}</b><small>每轮</small></div>
+          <div><span>贷款利率</span><b>${bank.loanLabel || '3–6%'}</b><small>阶梯 · 逾期 ${pct(bank.overdueRate || 0.08)}</small></div>
+          <p>${esc(bank.note || '利率随银行存款动态浮动。')}</p>
+        </div>
+        <div class="bank-modal-grid">
+          <div class="bank-stat"><span>现金</span><b>${money(p.cash)}</b></div>
+          <div class="bank-stat"><span>存款</span><b class="green">${money(p.deposit)}</b></div>
+          <div class="bank-stat"><span>贷款本金</span><b class="${p.loan ? 'red' : ''}">${money(p.loan)}</b></div>
+          <div class="bank-stat"><span>欠息（8% 计罚）</span><b class="${p.arrears ? 'red' : ''}">${money(p.arrears || 0)}</b></div>
+          <div class="bank-stat"><span>可借额度</span><b>${money(p.borrowable)}</b></div>
+        </div>
+        <div class="bank-mode-pills">
+          ${['deposit', 'withdraw', 'borrow', 'repay'].map((key) => `<button type="button" class="target-pill ${mode === key ? 'active' : ''}" data-act="bankMode" data-mode="${key}">${key === 'deposit' ? '存款' : key === 'withdraw' ? '取款' : key === 'borrow' ? '贷款' : '还款'}</button>`).join('')}
+        </div>
+        <div class="bank-form">
+          <div class="field">
+            <span>${modeMeta.title} · 可用上限 ${money(max)}</span>
+            <input id="bankAmount" type="number" min="${modeMeta.min}" step="${modeMeta.step}" max="${max}" placeholder="输入金额" ${disabled ? 'disabled' : ''}>
+          </div>
+          <div class="bank-quick">
+            <button type="button" class="btn btn-ghost btn-sm" data-act="bankQuick" data-frac="0.25">25%</button>
+            <button type="button" class="btn btn-ghost btn-sm" data-act="bankQuick" data-frac="0.5">50%</button>
+            <button type="button" class="btn btn-ghost btn-sm" data-act="bankQuick" data-frac="1">全部</button>
+          </div>
+        </div>
+        <p class="modal-note">${modeMeta.hint}</p>
+        ${mode === 'borrow' ? `<div class="bank-warning">信用额度为净资产的 50%，保底 ¥60,000；同时受银行准备金 10% 与最高 ${money(bank.maxLoan || 100000)} 限制。阶梯利率 3% / 4.5% / 6%，利息从现金/存款扣，不足记欠息并按 8% 计罚。有未还贷款时不能向其他玩家转出现金。</div>` : ''}
+        ${mode === 'deposit' ? '<div class="bank-warning">存款利息每轮结算一次；存款会计入总资产，但不会立即产生现金。</div>' : ''}
+      `,
+      foot: `
+        <button class="btn btn-ghost" type="button" data-act="closeModal">取消</button>
+        <button class="btn btn-primary" type="button" data-act="bankSubmit" ${disabled ? 'disabled' : ''}>${modeMeta.title}</button>`
+    });
+  }
+
+  function tradeCreateModal() {
+    const s = ui.state;
+    const g = s.game;
+    const otherPlayers = s.players.filter((p) => !p.bankrupt && p.id !== ui.meId);
+    if (!otherPlayers.length) {
+      return modalShell({
+        eyebrow: 'TRADE',
+        title: '暂无可交易对象',
+        dismissible: true,
+        body: '<p class="modal-note">其他玩家都已经破产。</p>',
+        foot: '<button class="btn btn-ghost" type="button" data-act="closeModal">关闭</button>'
+      });
+    }
+    if (!ui.tradeTargetId || !otherPlayers.some((p) => p.id === ui.tradeTargetId)) {
+      ui.tradeTargetId = otherPlayers[0].id;
+    }
+    const target = playerById(ui.tradeTargetId);
+    const myProps = ownedProps(ui.meId);
+    const theirProps = ownedProps(ui.tradeTargetId);
+    const propPicker = (props, name) => {
+      if (!props.length) return '<p class="modal-note" style="padding:4px 2px">没有可用于交易的地产。</p>';
+      return `<div class="prop-picker">${props.map((tile) => {
+        const prop = g.properties[tile.i];
+        return `<label class="prop-check">
+          <input type="checkbox" name="${name}" value="${tile.i}">
+          <span class="swatch" style="--group-color:${esc(groupFor(tile)?.color || '#8a5a3b')}"></span>
+          <span>${esc(tile.name)}</span>
+          <span class="meta">${prop.level > 0 ? `${prop.level} 级建筑` : money(tile.price)}</span>
+        </label>`;
+      }).join('')}</div>`;
+    };
+    const meP = me();
+    const targetP = playerById(ui.tradeTargetId);
+    return modalShell({
+      eyebrow: 'NEGOTIATION · TRADE',
+      title: '发起交易',
+      sub: '现金 + 地产自由组合，对方接受后立即交割。',
+      dismissible: true,
+      wide: true,
+      body: `
+        <div class="trade-form">
+          <div class="trade-col">
+            <div class="trade-col-title"><span class="dot" style="--player-color:${esc(meP.color)}"></span>${esc(meP.name)} 提供</div>
+            ${propPicker(myProps, 'giveProps')}
+            <div class="field"><span>现金 ${money(meP.cash)} 可用</span><input id="tradeGiveCash" type="number" min="0" step="100" value="0" placeholder="0"></div>
+            <div class="trade-total">你提供的地产与现金将交给对方。</div>
+          </div>
+          <div class="trade-vs">⇄</div>
+          <div class="trade-col">
+            <div class="trade-col-title"><span class="dot" style="--player-color:${esc(targetP.color)}"></span>${esc(targetP.name)} 提供</div>
+            ${propPicker(theirProps, 'wantProps')}
+            <div class="field"><span>现金 ${money(targetP.cash)} 可用</span><input id="tradeWantCash" type="number" min="0" step="100" value="0" placeholder="0"></div>
+            <div class="trade-total">对方提供的地产与现金将交给你。</div>
+          </div>
+        </div>
+        <div style="margin-top:14px">
+          <div class="trade-col-title">交易对象</div>
+          <div class="trade-target">
+            ${otherPlayers.map((p) => `<button type="button" class="target-pill ${p.id === ui.tradeTargetId ? 'active' : ''}" data-act="tradeTarget" data-id="${esc(p.id)}">${esc(p.emoji)} ${esc(p.name)}${p.online ? '' : ' · 离线'}</button>`).join('')}
+          </div>
+          <div class="field" style="margin-top:10px"><span>附言（可选，最多 80 字）</span>
+            <textarea id="tradeMessage" maxlength="80" placeholder="例如：这条街对你没用，换点现金如何？"></textarea>
+          </div>
+        </div>
+        <p class="trade-note">带建筑的地产不可直接交易；抵押中的地产会连同抵押状态一起交割。</p>
+      `,
+      foot: `
+        <button class="btn btn-ghost" type="button" data-act="closeModal">取消</button>
+        <button class="btn btn-primary" type="button" data-act="tradeSend">发出邀请</button>`
+    });
+  }
+
+  function playerModal(id) {
+    const p = playerById(id);
+    if (!p) return '';
+    const props = ownedProps(id);
+    const groups = new Map();
+    props.forEach((tile) => {
+      const key = tile.type === 'property' ? tile.group : tile.type;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(tile);
+    });
+    const blocks = Array.from(groups.entries()).map(([key, tiles]) => {
+      const meta = groupFor(tiles[0]) || { name: '资产', color: '#8a5a3b' };
+      return `
+        <div class="asset-group">
+          <div class="asset-group-head"><span class="asset-swatch" style="--group-color:${meta.color}"></span><span class="asset-group-name">${esc(meta.name)}</span><span class="asset-group-count">${tiles.length} 处</span></div>
+          ${tiles.map((tile) => {
+            const prop = ui.state.game.properties[tile.i];
+            return `<div class="asset-row"><span class="asset-dot" style="--group-color:${meta.color}"></span><span class="asset-name">${esc(tile.name)}</span><span class="asset-lv">${prop.mortgaged ? '已抵押' : (tile.type === 'property' ? LEVEL_NAMES[prop.level] : '')}</span></div>`;
+          }).join('')}
+        </div>`;
+    }).join('');
+    return modalShell({
+      eyebrow: 'PLAYER PROFILE',
+      title: `${esc(p.emoji)} ${esc(p.name)}`,
+      sub: `${p.id === ui.meId ? '这是你' : '牌桌对手'} · ${p.bankrupt ? '已破产' : '存活中'}`,
+      dismissible: true,
+      body: `
+        <div class="deed-stats">
+          <div class="deed-stat"><span>现金</span><b>${money(p.cash)}</b></div>
+          <div class="deed-stat"><span>总资产</span><b>${money(p.netWorth)}</b></div>
+          <div class="deed-stat"><span>出狱卡</span><b>${p.getOutCards || 0} 张</b></div>
+          <div class="deed-stat"><span>银行存款</span><b>${money(p.deposit)}</b></div>
+          <div class="deed-stat"><span>银行贷款</span><b>${money(p.loan)}</b></div>
+          <div class="deed-stat"><span>当前位置</span><b>${p.inJail ? '监狱' : esc(BOARD[p.position] ? BOARD[p.position].name : '起点')}</b></div>
+        </div>
+        <div style="margin-top:14px">${blocks || '<div class="empty-note"><b>没有地产</b>尚未买下任何资产。</div>'}</div>
+      `,
+      foot: '<button class="btn btn-ghost" type="button" data-act="closeModal">关闭</button>'
+    });
+  }
+
+  function helpModal() {
+    return modalShell({
+      eyebrow: 'HOW TO PLAY · 游戏说明',
+      title: '商海浮沉 · 规则手册',
+      sub: '从掷骰到银行，从加盖到破产，一页看懂。',
+      dismissible: true,
+      wide: true,
+      body: `
+        <div class="help-intro">
+          <div class="help-intro-mark">商</div>
+          <div><b>目标</b><p>在 2–6 人的牌桌上扩张地产、收取租金、谈判交易，成为最后未破产的人，或在限定轮次结束时拥有最高总资产。</p></div>
+        </div>
+        <div class="help-sections">
+          <section class="help-section">
+            <h4><i>01</i> 回合与移动</h4>
+            <p>每回合掷两枚骰子沿房主选择的 40 / 48 / 56 格棋盘前进。双骰可再行动一次；连续三次双骰直接入狱。经过或停留起点领取 <b>¥2,000</b>，经过车站/公用事业不触发购买。</p>
+            <p>监狱中可支付 <b>¥500</b> 保释、使用出狱卡，或掷出双骰出狱；三次失败后强制缴纳保释金并结束回合。房主可设置每回合 <b>45 / 60 / 90 秒</b>限时或“不限时”；超时会自动跳过回合或执行默认选择，避免联机卡桌。</p>
+          </section>
+          <section class="help-section">
+            <h4><i>02</i> 地产、加盖与租金</h4>
+            <p>棋盘分三档：小棋盘 40 格 / 28 城 / 机会与命运各 1（最多 5 人），中棋盘 48 格 / 32 城 / 各 2（最多 5 人），大棋盘 56 格 / 40 城 / 各 2（最多 6 人）。大棋盘包含「江南」「西域」「岭南」「中原」「西南」全部城市组。落在无主地产上可以购买，或放弃并触发公开拍卖。</p>
+            <p>购买后，<b>再次落到自己的地产</b>会弹出加盖选项；也可以点击地契手动加盖。每处地产最高四级：木屋 → 洋房 → 别墅 → 庄园。购买土地、拍卖成交和建造费用都会进入银行资金池。</p>
+            <p>同色街区不要求集齐即可加盖，但如果你拥有同组多处地产，必须从等级最低的一处开始，保持均衡发展。集齐同色街区且全部未抵押时，空地租金翻倍。</p>
+            <ul>
+              <li>租金随建筑等级提升，庄园的租金最高。</li>
+              <li>抵押得地价 50% 现金，赎回支付 10% 利息；抵押期间不收租、不能加盖。</li>
+              <li>出售建筑返还一半建造费；同组有建筑时不能抵押。</li>
+            </ul>
+          </section>
+          <section class="help-section">
+            <h4><i>03</i> 拍卖与交易</h4>
+            <p>放弃购买后，所有未破产玩家依次竞拍；起拍 <b>¥100</b>，每次加价至少 <b>¥100</b>。最高出价者获得地契，流拍则仍归银行。</p>
+            <p><b>任何玩家</b>都可以在正常阶段发起交易：现金 + 地产自由组合，附言最多 80 字。带有建筑的地产也可以连同建筑一起转卖。对方可在「交易」页接受或拒绝；邀请约 2 轮内有效。</p>
+          </section>
+          <section class="help-section">
+            <h4><i>04</i> 城市银行</h4>
+            <p>银行提供存款、取款、贷款和还款。存款利率随存款总量浮动：存款越少，银行越愿意提高利率吸储。贷款按余额阶梯计息：<b>2 万以内 3%，2–5 万 4.5%，5 万以上 6%</b>。利息每轮先从现金扣、再扣存款；不足部分记为<b>欠息</b>，欠息按 <b>8%</b> 计罚，且不能再借新贷款。本金不会强制平账，也不会把利息滚入本金。</p>
+            <p>贷款额度为净资产的 50%，<b>保底 ¥60,000</b>，同时受银行准备金 10% 与最高 ¥100,000 限制。有未还贷款时不能通过交易向其他玩家转出现金，防止“套现后认输”。房主可在开局前把银行准备金设为 <b>¥50,000–¥2,000,000</b>；系统会按棋盘城市数量给出建议：小棋盘 70 万、中棋盘 80 万、大棋盘 100 万。购买土地、拍卖与建造费用进入银行。债务处理时可以向银行取款或借款自救。</p>
+          </section>
+          <section class="help-section">
+            <h4><i>05</i> 机会、命运与特殊格</h4>
+            <p>机会 / 命运各 24 张，包含现金奖励、罚款、移动、修缮、全员分红、出狱卡与牢狱之灾。不同尺寸的棋盘会放置不同数量的机会 / 命运格；城市税与奢侈税进入「免费停车」奖池，落在免费停车格可领取全部奖池。</p>
+            <p>公用事业（电力公司、自来水厂）除正常租金外，每轮还会为业主带来 <b>每处 ¥300</b> 的经营收益；拥有两处可叠加。</p>
+          </section>
+          <section class="help-section">
+            <h4><i>06</i> 债务、破产与胜利</h4>
+            <p>现金不足时先抵押、卖房、取存款或贷款筹钱；仍无法偿债则破产。也可以在侧栏主动认输。债务破产时，银行会先向债主垫付未偿欠款（以银行当前资金为限，银行没钱则只能垫付一部分）；随后破产者的现金、存款与全部地产收归银行，地产恢复为空地、建筑清零，贷款核销。其他玩家落地后可购买并重新加盖。</p>
+            <p>认输与房主「关闭房间」都会弹出二级确认窗口，确认按钮需要等待 2 秒倒计时。银行「待售资产」会列出被收回的地产，落地后可购买并重新加盖。</p>
+            <p><b>生存赛</b>：最后未破产者获胜。<b>限定轮次</b>：20 / 30 / 50 / 80 轮后，总资产（现金 + 存款 + 地产 + 建筑 − 贷款本金 − 欠息）最高者获胜。终局结算后如果赢家净资产为负，则判定 <b>银行胜利</b>。</p>
+          </section>
+        </div>
+        <div class="help-facts">
+          <span>起点 +¥2,000</span><span>保释金 ¥500</span><span>回合 45 / 60 / 90 秒</span><span>银行 5 万–200 万</span><span>认输 / 关房 2 秒确认</span><span>高对比模式</span>
+        </div>
+        <p class="trade-note" style="margin-top:12px">点击棋盘任意格子查看地契与租金表；点击玩家行查看其资产和当前位置。右上角 <b>⛶</b> 可进入专注棋盘模式，<b>◐</b> 可切换雾白石墨 / 午夜蓝金 / 暖沙石墨 / 东方纸本四套主题；主题只保存在你的浏览器，不影响其他玩家。</p>`,
+      foot: '<button class="btn btn-primary" type="button" data-act="closeModal">开始经营</button>'
+    });
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* 交互事件                                                           */
+  /* ------------------------------------------------------------------ */
+
+  function openManualModal(type, payload) {
+    if (decisionForState()) return;
+    ui.manualModal = { type, payload: payload || {} };
+    ui.forceModal = true;
+    renderModals();
+  }
+
+  function closeManualModal() {
+    if (decisionForState()) {
+      if (ui.state && ui.state.game && ui.state.game.phase === 'ended') {
+        ui.gameoverDismissed = true;
+        ui.manualModal = null;
+        renderModals();
+      }
+      return;
+    }
+    ui.manualModal = null;
+    ui.forceModal = false;
+    renderModals();
+  }
+
+  function copyText(text, message) {
+    const done = () => {
+      toast(message || '已复制到剪贴板。', 'success');
+      sfx('click');
+    };
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(text).then(done).catch(() => fallbackCopy(text, done));
+    } else {
+      fallbackCopy(text, done);
+    }
+  }
+
+  function fallbackCopy(text, done) {
+    try {
+      const input = document.createElement('textarea');
+      input.value = text;
+      input.style.position = 'fixed';
+      input.style.opacity = '0';
+      document.body.appendChild(input);
+      input.select();
+      document.execCommand('copy');
+      input.remove();
+      done();
+    } catch (err) {
+      toast('复制失败，请手动选择房间号。', 'error');
+    }
+  }
+
+  async function handleClick(event) {
+    const el = event.target.closest('[data-act]');
+    if (!el) return;
+    const act = el.dataset.act;
+    if (act === 'closeModal') {
+      if (el.dataset.backdrop === '1' && event.target.closest('.modal-card')) return;
+      closeManualModal();
+      return;
+    }
+    if (ui.busy && !['copyInvite', 'copyCode', 'sound', 'tab', 'tradeTarget', 'help', 'showResult', 'theme', 'themeChoice', 'closeTheme', 'contrast'].includes(act)) return;
+
+    if (act === 'theme') {
+      ui.themeOpen = !ui.themeOpen;
+      renderThemePanel();
+      sfx('click');
+      return;
+    }
+    if (act === 'closeTheme') {
+      ui.themeOpen = false;
+      renderThemePanel();
+      return;
+    }
+    if (act === 'themeChoice') {
+      applyTheme(el.dataset.theme, true);
+      renderThemePanel();
+      sfx('click');
+      return;
+    }
+    if (act === 'contrast') {
+      applyContrast(!ui.highContrast, true);
+      sfx('click');
+      return;
+    }
+    if (act === 'tab') {
+      ui.tab = el.dataset.tab || 'log';
+      renderSidebar();
+      sfx('click');
+      return;
+    }
+    if (act === 'copyInvite' || act === 'copyCode') {
+      if (!ui.state) return;
+      const url = inviteURL(ui.state.code);
+      copyText(act === 'copyCode' ? ui.state.code : url, act === 'copyCode' ? '房间号已复制。' : '邀请链接已复制。');
+      return;
+    }
+    if (act === 'sound') {
+      ui.sound = !ui.sound;
+      saveJSON(SOUND_KEY, ui.sound);
+      if (ui.sound) sfx('click');
+      toast(ui.sound ? '音效已开启。' : '音效已静音。', ui.sound ? 'success' : '');
+      render();
+      return;
+    }
+    if (act === 'focus') {
+      ui.focus = !ui.focus;
+      if (ui.focus) ui.boardScale = 1;
+      if (!ui.focus && document.fullscreenElement) {
+        document.exitFullscreen().catch(() => {});
+      }
+      render();
+      sfx('click');
+      return;
+    }
+    if (act === 'zoomIn' || act === 'zoomOut') {
+      const next = ui.boardScale + (act === 'zoomIn' ? 0.15 : -0.15);
+      ui.boardScale = Math.min(1.75, Math.max(1, Math.round(next * 100) / 100));
+      const gameEl = $('#game');
+      if (gameEl) gameEl.style.setProperty('--board-scale', String(ui.boardScale));
+      applyBoardScale();
+      renderFocusBar();
+      sfx('click');
+      return;
+    }
+    if (act === 'fullscreen') {
+      if (document.fullscreenElement) {
+        document.exitFullscreen().catch(() => {});
+      } else if (document.documentElement.requestFullscreen) {
+        document.documentElement.requestFullscreen().catch(() => {
+          toast('浏览器未允许全屏，可继续使用专注棋盘。', 'error');
+        });
+      }
+      return;
+    }
+    if (act === 'help') {
+      openManualModal('help');
+      return;
+    }
+    if (act === 'showResult') {
+      ui.gameoverDismissed = false;
+      ui.manualModal = null;
+      renderModals();
+      sfx('click');
+      return;
+    }
+    if (act === 'showAuction') {
+      ui.manualModal = null;
+      renderModals();
+      return;
+    }
+    if (act === 'ready') {
+      const p = me();
+      if (!p) return;
+      sfx('click');
+      sendAction('lobby.ready', { ready: !p.ready });
+      return;
+    }
+    if (act === 'setting') {
+      const key = el.dataset.key;
+      let value = el.dataset.value;
+      if (['startingCash', 'roundLimit', 'turnSeconds'].includes(key)) value = Number(value);
+      const s = ui.state;
+      if (!s) return;
+      sfx('click');
+      const next = { ...s.settings, [key]: value };
+      if (key === 'boardSize' && BOARD_PRESETS[value]) next.bankReserve = BOARD_PRESETS[value].bankReserve;
+      sendAction('lobby.settings', { settings: next });
+      return;
+    }
+    if (act === 'bankSuggested') {
+      const s = ui.state;
+      if (!s) return;
+      const preset = BOARD_PRESETS[s.settings.boardSize] || BOARD_PRESETS.large;
+      sfx('click');
+      sendAction('lobby.settings', { settings: { ...s.settings, bankReserve: preset.bankReserve } });
+      return;
+    }
+    if (act === 'lobbyIcon') {
+      sfx('click');
+      sendAction('lobby.icon', { iconId: el.dataset.icon });
+      return;
+    }
+    if (act === 'surrender') {
+      const s = ui.state;
+      if (!s || !s.game || s.game.phase === 'ended') return;
+      sfx('click');
+      openConfirm({
+        eyebrow: 'SURRENDER · 认输',
+        title: '确认认输并破产？',
+        message: '你的现金、存款与全部地产将立即收归银行，地产恢复为空地，其他玩家落地后可以购买并重新加盖。此操作不可撤销。',
+        label: '确认认输',
+        tone: 'danger',
+        onConfirm: () => sendAction('game.surrender')
+      });
+      return;
+    }
+    if (act === 'closeRoom') {
+      const s = ui.state;
+      if (!s) return;
+      if (s.hostId !== ui.meId) return;
+      sfx('click');
+      openConfirm({
+        eyebrow: 'CLOSE ROOM · 关闭房间',
+        title: '确认关闭整个房间？',
+        message: '所有玩家都会被移出房间，当前牌局立即结束且无法恢复。',
+        label: '确认关闭房间',
+        tone: 'danger',
+        onConfirm: () => sendAction('room.close')
+      });
+      return;
+    }
+    if (act === 'start') {
+      sendAction('lobby.start');
+      return;
+    }
+    if (act === 'kick') {
+      const id = el.dataset.id;
+      const p = playerById(id);
+      if (!p) return;
+      if (!window.confirm(`确定将 ${p.name} 移出房间吗？`)) return;
+      sendAction('lobby.kick', { playerId: id });
+      return;
+    }
+    if (act === 'leave') {
+      if (!window.confirm('离开房间？大厅中的位置将被释放。')) return;
+      const result = await sendAction('lobby.leave');
+      if (!result.ok && !ui.session) leaveLocal();
+      return;
+    }
+    if (act === 'again') {
+      const result = await sendAction('lobby.again');
+      if (!result.ok && result.error) toast(result.error.message, 'error');
+      return;
+    }
+    if (act === 'roll') {
+      if (!isMyTurn()) return;
+      ui.rolling = true;
+      renderBoardArea();
+      const result = await sendAction('game.roll');
+      if (!result.ok) {
+        ui.rolling = false;
+        renderBoardArea();
+      }
+      return;
+    }
+    if (act === 'endTurn') {
+      sfx('click');
+      sendAction('game.endTurn');
+      return;
+    }
+    if (act === 'buy') {
+      sendAction('game.buy');
+      return;
+    }
+    if (act === 'decline') {
+      sfx('click');
+      sendAction('game.decline');
+      return;
+    }
+    if (act === 'upgrade') {
+      sendAction('game.upgrade');
+      return;
+    }
+    if (act === 'skipUpgrade') {
+      sfx('click');
+      sendAction('game.skipUpgrade');
+      return;
+    }
+    if (act === 'cardAck') {
+      sendAction('game.cardAck');
+      return;
+    }
+    if (act === 'payDebt') {
+      sendAction('game.payDebt');
+      return;
+    }
+    if (act === 'bankrupt') {
+      if (!ui.bankruptConfirm) {
+        ui.bankruptConfirm = true;
+        ui.forceModal = true;
+        renderModals();
+        return;
+      }
+      ui.bankruptConfirm = false;
+      sfx('error');
+      sendAction('game.bankrupt');
+      return;
+    }
+    if (act === 'cancelBankrupt') {
+      ui.bankruptConfirm = false;
+      ui.forceModal = true;
+      renderModals();
+      return;
+    }
+    if (act === 'bid') {
+      const input = $('#bidAmount');
+      const amount = Number(input ? input.value : 0);
+      sendAction('game.bid', { amount });
+      return;
+    }
+    if (act === 'passBid') {
+      sfx('click');
+      sendAction('game.passBid');
+      return;
+    }
+    if (act === 'payJail') {
+      sendAction('game.payJail');
+      return;
+    }
+    if (act === 'useJailCard') {
+      sendAction('game.useJailCard');
+      return;
+    }
+    if (act === 'hostSkip') {
+      if (!window.confirm('跳过当前离线玩家的回合？')) return;
+      sendAction('game.hostSkip');
+      return;
+    }
+    if (act === 'build' || act === 'sellHouse' || act === 'mortgage' || act === 'redeem') {
+      const index = Number(el.dataset.index);
+      const actionName = {
+        build: 'game.build',
+        sellHouse: 'game.sellHouse',
+        mortgage: 'game.mortgage',
+        redeem: 'game.redeem'
+      }[act];
+      sfx('click');
+      await sendAction(actionName, { index });
+      ui.forceModal = true;
+      renderModals();
+      return;
+    }
+    if (act === 'openBank') {
+      const g = ui.state.game;
+      if (!isNormalPhase(g)) {
+        toast('请先处理完当前事项，再前往银行。', 'error');
+        return;
+      }
+      ui.bankMode = el.dataset.mode || 'deposit';
+      openManualModal('bank');
+      sfx('click');
+      return;
+    }
+    if (act === 'bankMode') {
+      ui.bankMode = el.dataset.mode || 'deposit';
+      ui.forceModal = true;
+      renderModals();
+      return;
+    }
+    if (act === 'bankQuick') {
+      const input = $('#bankAmount');
+      if (!input) return;
+      const max = Number(input.max) || 0;
+      const frac = Number(el.dataset.frac) || 0;
+      const step = Number(input.step) || 1;
+      const raw = Math.floor((max * frac) / step) * step;
+      input.value = String(Math.max(0, raw));
+      input.focus();
+      return;
+    }
+    if (act === 'bankSubmit') {
+      const amount = Number(($('#bankAmount') || {}).value || 0);
+      const actionMap = {
+        deposit: 'game.bankDeposit',
+        withdraw: 'game.bankWithdraw',
+        borrow: 'game.bankBorrow',
+        repay: 'game.bankRepay'
+      };
+      const actionName = actionMap[ui.bankMode];
+      if (!actionName) return;
+      const result = await sendAction(actionName, { amount });
+      if (result.ok) {
+        ui.forceModal = true;
+        renderModals();
+      }
+      return;
+    }
+    if (act === 'debtBankWithdraw') {
+      const p = me();
+      if (!p || p.deposit <= 0) return;
+      const result = await sendAction('game.bankWithdraw', { amount: p.deposit });
+      if (result.ok) ui.forceModal = true;
+      return;
+    }
+    if (act === 'debtBankBorrow') {
+      const p = me();
+      if (!p) return;
+      const pending = ui.state.game.pending;
+      const need = Math.max(0, pending.amount - p.cash);
+      const amount = Math.min(
+        p.borrowable,
+        Math.max(BANK_MIN_LOAN, Math.ceil(need / BANK_STEP) * BANK_STEP)
+      );
+      if (amount < BANK_MIN_LOAN) return;
+      const result = await sendAction('game.bankBorrow', { amount });
+      if (result.ok) ui.forceModal = true;
+      return;
+    }
+    if (act === 'tile') {
+      if (decisionForState()) return;
+      const index = Number(el.dataset.index);
+      openManualModal('tile', { index });
+      sfx('click');
+      return;
+    }
+    if (act === 'showPlayer') {
+      if (decisionForState()) return;
+      openManualModal('player', { id: el.dataset.id });
+      sfx('click');
+      return;
+    }
+    if (act === 'openTrade') {
+      const g = ui.state.game;
+      if (!isNormalPhase(g)) {
+        toast('请先处理完当前事项，再发起交易。', 'error');
+        return;
+      }
+      if (g.trade) {
+        ui.tab = 'trade';
+        renderSidebar();
+        return;
+      }
+      const other = ui.state.players.find((p) => !p.bankrupt && p.id !== ui.meId);
+      if (!other) {
+        toast('暂无可交易对象。', 'error');
+        return;
+      }
+      ui.tradeTargetId = other.id;
+      openManualModal('tradeCreate');
+      sfx('click');
+      return;
+    }
+    if (act === 'tradeTarget') {
+      ui.tradeTargetId = el.dataset.id;
+      ui.forceModal = true;
+      renderModals();
+      return;
+    }
+    if (act === 'tradeSend') {
+      const form = $('#modalRoot');
+      const giveProps = $$('input[name="giveProps"]:checked', form).map((input) => Number(input.value));
+      const wantProps = $$('input[name="wantProps"]:checked', form).map((input) => Number(input.value));
+      const giveCash = Number(($('#tradeGiveCash') || {}).value || 0);
+      const wantCash = Number(($('#tradeWantCash') || {}).value || 0);
+      const message = ($('#tradeMessage') || {}).value || '';
+      if (!giveProps.length && !wantProps.length && !giveCash && !wantCash) {
+        toast('请至少选择一项交易内容。', 'error');
+        return;
+      }
+      if (!ui.tradeTargetId) {
+        toast('请选择交易对象。', 'error');
+        return;
+      }
+      const result = await sendAction('game.tradePropose', {
+        toId: ui.tradeTargetId,
+        giveProps,
+        wantProps,
+        giveCash,
+        wantCash,
+        message
+      });
+      if (result.ok) {
+        ui.manualModal = null;
+        ui.forceModal = false;
+        renderModals();
+      }
+      return;
+    }
+    if (act === 'tradeAccept') {
+      await sendAction('game.tradeAccept');
+      return;
+    }
+    if (act === 'tradeReject') {
+      sendAction('game.tradeReject');
+      return;
+    }
+    if (act === 'tradeCancel') {
+      sendAction('game.tradeCancel');
+      return;
+    }
+  }
+
+  function handleKeydown(event) {
+    if (event.key === 'Escape') {
+      if (activeConfirm) {
+        closeConfirm();
+        return;
+      }
+      if (ui.themeOpen) {
+        ui.themeOpen = false;
+        renderThemePanel();
+        return;
+      }
+      if ($('#modalRoot').firstElementChild) {
+        closeManualModal();
+        return;
+      }
+    }
+    if ((event.key === 'Enter' || event.key === ' ') && event.target.classList && event.target.classList.contains('tile')) {
+      event.preventDefault();
+      event.target.click();
+    }
+  }
+
+  function bindEvents() {
+    document.addEventListener('click', (event) => {
+      handleClick(event).catch((err) => {
+        console.error(err);
+        toast('操作时发生错误。', 'error');
+      });
+    });
+    document.addEventListener('click', (event) => {
+      if (!ui.themeOpen) return;
+      if (event.target.closest('#themePanel') || event.target.closest('[data-act="theme"]')) return;
+      ui.themeOpen = false;
+      renderThemePanel();
+    });
+    document.addEventListener('change', (event) => {
+      const input = event.target.closest('[data-setting-input]');
+      if (!input) return;
+      const s = ui.state;
+      if (!s || s.phase !== 'lobby') return;
+      const host = s.players.find((p) => p.id === s.hostId);
+      if (!host || host.id !== ui.meId) return;
+      const key = input.dataset.settingInput;
+      let value = Number(input.value);
+      if (!Number.isFinite(value)) return;
+      if (key === 'bankReserve') {
+        value = Math.min(BANK_RESERVE_MAX, Math.max(BANK_RESERVE_MIN, Math.round(value / BANK_RESERVE_STEP) * BANK_RESERVE_STEP));
+      }
+      sendAction('lobby.settings', { settings: { ...s.settings, [key]: value } });
+    });
+    document.addEventListener('keydown', handleKeydown);
+    document.addEventListener('fullscreenchange', () => {
+      if (ui.state && ui.state.phase !== 'lobby') {
+        renderFocusBar();
+        applyBoardScale();
+      }
+    });
+    window.addEventListener('resize', () => {
+      if (ui.focus) applyBoardScale();
+    });
+
+    $('#btnCreate').addEventListener('click', onCreate);
+    $('#btnJoin').addEventListener('click', onJoin);
+    ['#createName', '#joinName', '#joinCode'].forEach((selector) => {
+      const input = $(selector);
+      input.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter') {
+          if (selector === '#joinCode' || selector === '#joinName') onJoin();
+          else onCreate();
+        }
+      });
+    });
+    $('#joinCode').addEventListener('input', () => {
+      $('#joinCode').value = cleanRoomCode($('#joinCode').value);
+    });
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* 启动                                                               */
+  /* ------------------------------------------------------------------ */
+
+  async function init() {
+    ui.sound = loadJSON(SOUND_KEY);
+    if (ui.sound === null) ui.sound = true;
+    const savedTheme = loadJSON(THEME_KEY);
+    applyTheme(savedTheme || document.documentElement.dataset.theme || 'daylight', false);
+    applyContrast(loadJSON(CONTRAST_KEY) === true, false);
+    bindEvents();
+    prefillFromURL();
+    await loadLanInfo();
+    const urlParams = new URLSearchParams(window.location.search);
+    const urlToken = urlParams.get('token');
+    const urlCode = cleanRoomCode(urlParams.get('room'));
+    const saved = loadJSON(SESSION_KEY);
+    let session = null;
+    if (urlToken && urlCode) {
+      session = { code: urlCode, token: urlToken, playerId: null };
+      saveJSON(SESSION_KEY, session);
+    } else if (saved && saved.code && saved.token) {
+      // 点击了新房间的邀请链接时，不要自动回到旧房间。
+      if (!urlCode || urlCode === saved.code) session = saved;
+    }
+    if (session) {
+      setLandingError('正在恢复上次牌局…');
+      const ok = await resumeSession(session.code, session.token, session.playerId);
+      if (ok) {
+        setLandingError('');
+        const clean = new URL(window.location.href);
+        clean.searchParams.delete('token');
+        clean.searchParams.set('room', session.code);
+        window.history.replaceState({}, '', clean);
+      }
+    }
+    render();
+  }
+
+  init();
+})();
