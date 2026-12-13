@@ -62,7 +62,10 @@
     lastLogId: 0,
     theme: 'daylight',
     themeOpen: false,
-    highContrast: false
+    highContrast: false,
+    clockOffset: 0,
+    logFilter: [],
+    logFilterOpen: false
   };
 
   let eventSource = null;
@@ -856,6 +859,7 @@
 
   function render() {
     const s = ui.state;
+    if (s && s.serverTime) ui.clockOffset = s.serverTime - Date.now();
     if (s && s.game) setActiveBoard(s.game.settings.boardSize);
     else if (s && s.settings) setActiveBoard(s.settings.boardSize);
     if (!s) {
@@ -881,6 +885,7 @@
       $('#game').classList.toggle('focus-board', Boolean(ui.focus));
       $('#game').style.setProperty('--board-scale', String(ui.boardScale || 1));
       renderGameHeader();
+      updateTurnCountdown();
       renderFocusBar();
       renderBoardArea();
       renderSidebar();
@@ -901,6 +906,24 @@
     if (!ui.state || ui.state.phase === 'lobby') return;
     renderBoard();
     applyBoardScale();
+  }
+
+  function updateTurnCountdown() {
+    const el = $('#turnCountdown');
+    if (!el) return;
+    const s = ui.state;
+    if (!s || !s.game || s.game.phase === 'ended' || !s.game.settings.turnSeconds) {
+      el.hidden = true;
+      return;
+    }
+    const g = s.game;
+    const seconds = Number(g.settings.turnSeconds) || 0;
+    const startedAt = Number(g.turn.startedAt) || 0;
+    const left = Math.max(0, Math.ceil((startedAt + seconds * 1000 - (Date.now() + ui.clockOffset)) / 1000));
+    el.hidden = false;
+    el.textContent = `${left}s`;
+    el.classList.toggle('danger', left <= 5);
+    el.title = left <= 5 ? '回合即将超时' : '本回合剩余时间';
   }
 
   function applyBoardScale() {
@@ -1159,6 +1182,8 @@
       <div class="topbar-left">
         <div class="brand compact"><span class="brand-mark">商</span><span class="brand-word"><strong>商海浮沉</strong><small>TABLE</small></span></div>
         <span class="top-meta round-meta">${boardPreset.name} · ${roundText}</span>
+        <span id="turnCountdown" class="turn-countdown" hidden></span>
+        ${me() && me().arrears ? `<button class="arrears-chip" type="button" data-act="tab" data-tab="bank">欠息 ${money(me().arrears)}</button>` : ''}
         <button class="rate-chip" type="button" data-act="tab" data-tab="bank" title="银行动态利率，点击查看">
           <span>存 <b>${pct(bank.depositRate)}</b></span><i></i><span>贷 <b>${bank.loanLabel || '3–6%'}</b></span>
         </button>
@@ -1576,6 +1601,8 @@
               <span class="player-loc">${esc(location)}</span>
               <span>${props} 处地产${levels ? ` · ${levels} 级` : ''}</span>
               ${p.loan ? `<span class="loan-tag">贷${compactMoney(p.loan)}</span>` : ''}
+              ${p.relief ? `<span class="loan-tag relief-tag">救济${compactMoney(p.relief)}</span>` : ''}
+              ${p.arrears ? `<span class="loan-tag arrears-tag">欠息${compactMoney(p.arrears)}</span>` : ''}
               ${p.getOutCards ? `<span>出狱卡×${p.getOutCards}</span>` : ''}
               ${p.online ? '' : '<span>离线</span>'}
             </div>
@@ -1621,7 +1648,22 @@
   function renderLogTab() {
     const s = ui.state;
     const g = s.game;
-    const logs = g.log.slice(-70);
+    const allLogs = g.log.slice(-70);
+    const filterNames = s.players.filter((p) => ui.logFilter.includes(p.id)).map((p) => p.name);
+    const logs = filterNames.length
+      ? allLogs.filter((entry) => filterNames.some((name) => entry.text.includes(name)))
+      : allLogs;
+    const filterBlock = `
+      <details class="log-filter" ${ui.logFilterOpen ? 'open' : ''} data-log-filter>
+        <summary>筛选日志${filterNames.length ? ` · ${filterNames.length}` : ''}</summary>
+        <div class="log-filter-grid">
+          ${s.players.map((p) => `<label><input type="checkbox" data-log-player="${esc(p.id)}" ${ui.logFilter.includes(p.id) ? 'checked' : ''}>${esc(p.name)}</label>`).join('')}
+        </div>
+        <div class="log-filter-actions">
+          <button type="button" data-act="logFilterAll">全部</button>
+          <button type="button" data-act="logFilterClear">清空</button>
+        </div>
+      </details>`;
     const maxWorth = Math.max(1, ...s.players.map((p) => Math.max(0, p.netWorth || 0)));
     const ranked = s.players
       .slice()
@@ -1653,8 +1695,8 @@
         <div><span>银行准备金</span><b>${money(g.settings.bankReserve)}</b></div>
         <div><span>机会 / 命运</span><b>${preset.chanceCount} / ${preset.fateCount}</b></div>
       </div>`;
-    if (!logs.length) return `${rankingBlock}<div class="empty-note"><b>牌局尚未开始</b>投掷骰子，开启你的商业版图。</div>${setupBlock}`;
-    return `${rankingBlock}<div class="log-list">${logs.map((entry) => `
+    if (!logs.length) return `${filterBlock}${rankingBlock}<div class="empty-note"><b>${filterNames.length ? '没有匹配日志' : '牌局尚未开始'}</b>${filterNames.length ? '换一个玩家筛选试试。' : '投掷骰子，开启你的商业版图。'}</div>${setupBlock}`;
+    return `${filterBlock}${rankingBlock}<div class="log-list">${logs.map((entry) => `
       <div class="log-item ${esc(entry.type)}">
         <span class="log-ico">${esc(logIcon(entry.type))}</span>
         <span class="log-txt">${esc(entry.text)}</span>
@@ -1728,6 +1770,7 @@
           <div><span>我的现金</span><b>${money(p.cash)}</b></div>
           <div><span>我的存款</span><b class="green">${money(p.deposit)}</b></div>
           <div><span>贷款本金</span><b class="${p.loan ? 'red' : ''}">${money(p.loan)}</b></div>
+          <div><span>救济贷（1%）</span><b class="${p.relief ? 'red' : ''}">${money(p.relief || 0)}</b></div>
           <div><span>欠息</span><b class="${p.arrears ? 'red' : ''}">${money(p.arrears || 0)}</b></div>
           <div><span>可借额度</span><b>${money(p.borrowable)}</b></div>
           <div><span>我的贷款利率</span><b class="${p.loanOverdue ? 'red' : ''}">${p.loan > 0 ? pct(p.loanRate) : '—'}${p.loanOverdue ? ' · 欠息' : ''}</b></div>
@@ -1736,6 +1779,7 @@
           <button class="btn btn-primary btn-sm" type="button" data-act="openBank" data-mode="deposit" ${normalBank ? '' : 'disabled'}>存款</button>
           <button class="btn btn-ghost btn-sm" type="button" data-act="openBank" data-mode="withdraw" ${canBank ? '' : 'disabled'}>取款</button>
           <button class="btn btn-dark btn-sm" type="button" data-act="openBank" data-mode="borrow" ${canBank ? '' : 'disabled'}>贷款</button>
+          ${normalBank && p.reliefEligible ? '<button class="btn btn-ghost btn-sm" type="button" data-act="openBank" data-mode="relief">救济贷 1%</button>' : ''}
           <button class="btn btn-ghost btn-sm" type="button" data-act="openBank" data-mode="repay" ${normalBank ? '' : 'disabled'}>还款</button>
         </div>
         <p class="trade-note">贷款按余额阶梯计息：2 万以内 3%，2–5 万 4.5%，5 万以上 6%。利息每轮先从现金扣、再扣存款；不足部分记为欠息，欠息按 8% 计罚，本金不再滚利息。</p>
@@ -1925,7 +1969,7 @@
       return;
     }
     const decision = decisionForState();
-    if (decision && !(ui.manualModal && ui.manualModal.type === 'bank')) {
+    if (decision && !(ui.manualModal && ['bank', 'player'].includes(ui.manualModal.type))) {
       if (ui.manualModal) ui.manualModal = null;
       const sig = `${decision.key}:${ui.state.serverTime || ''}`;
       // 拍卖每次状态更新都需要刷新；其他决策只在关键值变化时刷新。
@@ -2302,6 +2346,17 @@
           <div class="auction-min">${a.highestBidderId ? `领先：${esc(playerById(a.highestBidderId)?.name || '')}` : '尚无出价'}<br>最低下一口 ${money(min)}</div>
         </div>
         <div class="bidder-list">${rows}</div>
+        <div class="auction-roster">
+          <span class="auction-roster-label">查看资产</span>
+          ${a.eligibleIds.map((id) => {
+            const p = playerById(id);
+            if (!p) return '';
+            return `<button class="auction-roster-player ${id === a.turnId ? 'current' : ''} ${id === ui.meId ? 'me' : ''} ${passed(id) ? 'passed' : ''}" type="button" data-act="auctionPlayer" data-id="${esc(id)}" title="查看资产概览">
+              <span class="avatar" style="--player-color:${esc(p.color)}">${esc(p.emoji)}</span>
+              <small>${esc(p.name)}</small>
+            </button>`;
+          }).join('')}
+        </div>
         ${history ? `<div class="auction-log">${history}</div>` : ''}
         ${myBidTurn ? `
           <div class="bid-controls">
@@ -2361,6 +2416,24 @@
               <div><span class="podium-name">${esc(p.name)}</span><span class="podium-tag">${p.bankrupt ? '破产淘汰' : p.id === ui.meId ? '你' : '存活'}</span></div>
               <div class="podium-value"><b>${money(p.netWorth)}</b><span>现金 ${money(p.cash)}${p.deposit ? ` · 存 ${money(p.deposit)}` : ''}${p.loan ? ` · 贷 ${money(p.loan)}` : ''}</span></div>
             </div>`).join('')}
+        </div>
+        <div class="final-stats">
+          <div class="final-stats-head"><b>本局数据</b><span>按结算排名</span></div>
+          <div class="final-stats-scroll">
+            <table>
+              <thead><tr><th>玩家</th><th>最高租金</th><th>总收租</th><th>建造</th><th>拍卖</th><th>贷款/救济</th><th>利息</th><th>最高负债</th></tr></thead>
+              <tbody>${ranking.map((p) => `<tr>
+                <td>${esc(p.name)}</td>
+                <td>${money(p.stats?.maxRentEarned || 0)}</td>
+                <td>${money(p.stats?.rentEarned || 0)}</td>
+                <td>${p.stats?.built || 0}</td>
+                <td>${p.stats?.auctionsWon || 0}</td>
+                <td>${money(p.stats?.loansTaken || 0)} / ${money(p.stats?.reliefTaken || 0)}</td>
+                <td>${money(p.stats?.loanInterest || 0)}</td>
+                <td>${money(p.stats?.peakDebt || 0)}</td>
+              </tr>`).join('')}</tbody>
+            </table>
+          </div>
         </div>`,
       foot: isHost
         ? '<button class="btn btn-ghost" type="button" data-act="closeModal">查看棋盘</button><button class="btn btn-primary" type="button" data-act="again">再来一局</button>'
@@ -2470,7 +2543,8 @@
     if (mode === 'deposit') return p.cash;
     if (mode === 'withdraw') return Math.min(p.deposit, bank.liquidity);
     if (mode === 'borrow') return p.borrowable;
-    if (mode === 'repay') return Math.min(p.cash, p.loan + (p.arrears || 0));
+    if (mode === 'relief') return p.reliefEligible ? Math.min(bank.reliefMax || 30000, bank.reserve) : 0;
+    if (mode === 'repay') return Math.min(p.cash, p.loan + (p.relief || 0) + (p.arrears || 0));
     return 0;
   }
 
@@ -2484,6 +2558,7 @@
       deposit: { title: '存入现金', hint: `存款每轮按当前 ${pct(bank.depositRate)} 利率生息，资金进入银行可贷资金池。`, action: 'bankDeposit', min: 100, step: BANK_STEP },
       withdraw: { title: '取回存款', hint: '取款会减少银行可贷资金；若资金已被贷出，可能暂时无法取出。', action: 'bankWithdraw', min: 1, step: 1 },
       borrow: { title: '申请贷款', hint: '贷款按余额阶梯计息：2 万以内 3%，2–5 万 4.5%，5 万以上 6%。利息每轮从现金/存款扣；不足记欠息，按 8% 计罚。', action: 'bankBorrow', min: BANK_MIN_LOAN, step: BANK_STEP },
+      relief: { title: '申请救济贷', hint: '仅限当前净资产最低、无欠息且未使用过救济贷的玩家；1% / 轮，最高 ¥30,000，每局一次。', action: 'bankRelief', min: 1000, step: 1000 },
       repay: { title: '偿还贷款', hint: '还款优先冲抵欠息，再冲抵本金；本金可以继续欠着，不会被强制平账。欠息按 8% 计罚。', action: 'bankRepay', min: 100, step: 1 }
     }[mode] || {};
     const max = Math.max(0, Math.floor(bankMaxFor(mode)));
@@ -2505,11 +2580,12 @@
           <div class="bank-stat"><span>现金</span><b>${money(p.cash)}</b></div>
           <div class="bank-stat"><span>存款</span><b class="green">${money(p.deposit)}</b></div>
           <div class="bank-stat"><span>贷款本金</span><b class="${p.loan ? 'red' : ''}">${money(p.loan)}</b></div>
+          <div class="bank-stat"><span>救济贷（1%）</span><b class="${p.relief ? 'red' : ''}">${money(p.relief || 0)}</b></div>
           <div class="bank-stat"><span>欠息（8% 计罚）</span><b class="${p.arrears ? 'red' : ''}">${money(p.arrears || 0)}</b></div>
           <div class="bank-stat"><span>可借额度</span><b>${money(p.borrowable)}</b></div>
         </div>
         <div class="bank-mode-pills">
-          ${(g.phase === 'auction' ? ['withdraw', 'borrow'] : ['deposit', 'withdraw', 'borrow', 'repay']).map((key) => `<button type="button" class="target-pill ${mode === key ? 'active' : ''}" data-act="bankMode" data-mode="${key}">${key === 'deposit' ? '存款' : key === 'withdraw' ? '取款' : key === 'borrow' ? '贷款' : '还款'}</button>`).join('')}
+          ${(g.phase === 'auction' ? ['withdraw', 'borrow'] : (p.reliefEligible ? ['deposit', 'withdraw', 'borrow', 'relief', 'repay'] : ['deposit', 'withdraw', 'borrow', 'repay'])).map((key) => `<button type="button" class="target-pill ${mode === key ? 'active' : ''}" data-act="bankMode" data-mode="${key}">${key === 'deposit' ? '存款' : key === 'withdraw' ? '取款' : key === 'borrow' ? '贷款' : key === 'relief' ? '救济贷' : '还款'}</button>`).join('')}
         </div>
         <div class="bank-form">
           <div class="field">
@@ -2596,7 +2672,7 @@
             <textarea id="tradeMessage" maxlength="80" placeholder="例如：这条街对你没用，换点现金如何？"></textarea>
           </div>
         </div>
-        <p class="trade-note">带建筑的地产可以连同建筑一起交易；抵押中的地产会连同抵押状态一起交割。</p>
+        <p class="trade-note">带建筑的地产可以连同建筑一起交易；抵押中的地产会连同抵押状态一起交割。银行监管：收到资产不得低于给出资产的 50%。</p>
       `,
       foot: `
         <button class="btn btn-ghost" type="button" data-act="closeModal">取消</button>
@@ -2608,6 +2684,18 @@
     const p = playerById(id);
     if (!p) return '';
     const props = ownedProps(id);
+    const typeCounts = {
+      property: props.filter((t) => t.type === 'property').length,
+      station: props.filter((t) => t.type === 'station').length,
+      utility: props.filter((t) => t.type === 'utility').length
+    };
+    const levelCounts = [0, 0, 0, 0, 0];
+    let mortgagedCount = 0;
+    props.forEach((tile) => {
+      const prop = ui.state.game.properties[tile.i];
+      if (prop.mortgaged) mortgagedCount += 1;
+      if (tile.type === 'property') levelCounts[prop.level] += 1;
+    });
     const groups = new Map();
     props.forEach((tile) => {
       const key = tile.type === 'property' ? tile.group : tile.type;
@@ -2634,11 +2722,17 @@
         <div class="deed-stats">
           <div class="deed-stat"><span>现金</span><b>${money(p.cash)}</b></div>
           <div class="deed-stat"><span>总资产</span><b>${money(p.netWorth)}</b></div>
-          <div class="deed-stat"><span>出狱卡</span><b>${p.getOutCards || 0} 张</b></div>
           <div class="deed-stat"><span>银行存款</span><b>${money(p.deposit)}</b></div>
-          <div class="deed-stat"><span>银行贷款</span><b>${money(p.loan)}</b></div>
+          <div class="deed-stat"><span>贷款本金</span><b>${money(p.loan)}</b></div>
+          <div class="deed-stat"><span>救济贷（1%）</span><b>${money(p.relief || 0)}</b></div>
+          <div class="deed-stat"><span>欠息</span><b class="${p.arrears ? 'red' : ''}">${money(p.arrears || 0)}</b></div>
+          <div class="deed-stat"><span>出狱卡</span><b>${p.getOutCards || 0} 张</b></div>
+          <div class="deed-stat"><span>地产 / 车站 / 公用</span><b>${typeCounts.property} / ${typeCounts.station} / ${typeCounts.utility}</b></div>
+          <div class="deed-stat"><span>建筑等级</span><b>L1×${levelCounts[1]} · L2×${levelCounts[2]} · L3×${levelCounts[3]} · L4×${levelCounts[4]}</b></div>
+          <div class="deed-stat"><span>抵押中</span><b>${mortgagedCount} 处</b></div>
           <div class="deed-stat"><span>当前位置</span><b>${p.inJail ? '监狱' : esc(BOARD[p.position] ? BOARD[p.position].name : '起点')}</b></div>
         </div>
+        ${ui.state.game.phase === 'auction' ? '<p class="modal-note" style="margin-top:10px">拍卖计时仍在继续。</p>' : ''}
         <div style="margin-top:14px">${blocks || '<div class="empty-note"><b>没有地产</b>尚未买下任何资产。</div>'}</div>
       `,
       foot: '<button class="btn btn-ghost" type="button" data-act="closeModal">关闭</button>'
@@ -2818,12 +2912,12 @@
           <section class="help-section">
             <h4><i>03</i> 拍卖与交易</h4>
             <p>放弃购买后，所有未破产玩家依次竞拍；底价为地价的 <b>50%</b>（向上取整到 ¥100），每次加价至少 <b>¥100</b>。竞价中可以取回存款或向银行申请正常利率贷款。最高出价者获得地契，未达底价则流拍，仍归银行。</p>
-            <p><b>任何玩家</b>都可以在正常阶段发起交易：现金 + 地产自由组合，附言最多 80 字。带有建筑的地产可以连同建筑一起转卖；抵押中的地产会连同抵押状态一起交割。对方可在「交易」页接受或拒绝；邀请约 2 轮内有效。</p>
+            <p><b>任何玩家</b>都可以在正常阶段发起交易：现金 + 地产自由组合，附言最多 80 字。带有建筑的地产可以连同建筑一起转卖；抵押中的地产会连同抵押状态一起交割。交易受银行监管：收到资产不得低于给出资产的 <b>50%</b>。对方可在「交易」页接受或拒绝；邀请约 2 轮内有效。</p>
           </section>
           <section class="help-section">
             <h4><i>04</i> 城市银行</h4>
             <p>银行提供存款、取款、贷款和还款。存款利率随存款总量浮动：存款越少，银行越愿意提高利率吸储。贷款按余额阶梯计息：<b>2 万以内 3%，2–5 万 4.5%，5 万以上 6%</b>。利息每轮先从现金扣、再扣存款；不足部分记为<b>欠息</b>，欠息按 <b>8%</b> 计罚，且不能再借新贷款。本金不会强制平账，也不会把利息滚入本金。</p>
-            <p>贷款额度为净资产的 50%，<b>保底 ¥60,000</b>，同时受银行准备金 10% 与最高 ¥100,000 限制。有未还贷款时不能通过交易向其他玩家转出现金，防止“套现后认输”。房主可在开局前把银行准备金设为 <b>¥50,000–¥2,000,000</b>；系统会按棋盘城市数量给出建议：小棋盘 70 万、中棋盘 80 万、大棋盘 100 万。购买土地、拍卖与建造费用进入银行。债务处理时可以向银行取款或借款自救。</p>
+            <p>贷款额度为净资产的 50%，<b>保底 ¥60,000</b>，同时受银行准备金 10% 与最高 ¥100,000 限制。有未还贷款时不能通过交易向其他玩家转出现金，防止“套现后认输”。房主可在开局前把银行准备金设为 <b>¥50,000–¥2,000,000</b>；系统会按棋盘城市数量给出建议：小棋盘 70 万、中棋盘 80 万、大棋盘 100 万。购买土地、拍卖与建造费用进入银行。债务处理时可以向银行取款或借款自救。当前净资产最低、无欠息且未使用过救济贷的玩家，可申请一次 <b>1% / 轮、最高 ¥30,000</b> 的救济贷。</p>
           </section>
           <section class="help-section">
             <h4><i>05</i> 机会、命运与特殊格</h4>
@@ -2833,7 +2927,7 @@
           <section class="help-section">
             <h4><i>06</i> 债务、破产与胜利</h4>
             <p>现金不足时先抵押、卖房、取存款或贷款筹钱；仍无法偿债则破产。也可以在侧栏主动认输。债务破产时，银行会先向债主垫付未偿欠款（以银行当前资金为限，银行没钱则只能垫付一部分）；随后破产者的现金、存款与全部地产收归银行，地产恢复为空地、建筑清零，贷款核销。其他玩家落地后可购买并重新加盖。</p>
-            <p>认输与房主「关闭房间」都会弹出二级确认窗口，确认按钮需要等待 2 秒倒计时。银行「待售资产」会列出被收回的地产，落地后可购买并重新加盖。</p>
+            <p>认输与房主「关闭房间」都会弹出二级确认窗口，确认按钮需要等待 2 秒倒计时。银行「待售资产」会列出被收回的地产，落地后可购买并重新加盖。动态日志可以按玩家多选筛选；终局会统计最高租金、收租、建造、拍卖、贷款、利息与最高负债。</p>
             <p><b>生存赛</b>：最后未破产者获胜。<b>限定轮次</b>：20 / 30 / 50 / 80 轮后，总资产（现金 + 存款 + 地产 + 建筑 − 贷款本金 − 欠息）最高者获胜。终局结算后如果赢家净资产为负，则判定 <b>银行胜利</b>。</p>
           </section>
         </div>
@@ -3026,6 +3120,25 @@
         ui.forceModal = true;
         renderModals();
       }
+      return;
+    }
+    if (act === 'auctionPlayer') {
+      ui.manualModal = { type: 'player', payload: { id: el.dataset.id } };
+      ui.forceModal = true;
+      renderModals();
+      sfx('click');
+      return;
+    }
+    if (act === 'logFilterAll') {
+      ui.logFilter = ui.state.players.map((p) => p.id);
+      ui.logFilterOpen = true;
+      renderSidebar();
+      return;
+    }
+    if (act === 'logFilterClear') {
+      ui.logFilter = [];
+      ui.logFilterOpen = false;
+      renderSidebar();
       return;
     }
     if (act === 'showResult') {
@@ -3258,6 +3371,7 @@
         deposit: 'game.bankDeposit',
         withdraw: 'game.bankWithdraw',
         borrow: 'game.bankBorrow',
+        relief: 'game.bankRelief',
         repay: 'game.bankRepay'
       };
       const actionName = actionMap[ui.bankMode];
@@ -3410,6 +3524,16 @@
       renderThemePanel();
     });
     document.addEventListener('change', (event) => {
+      const logPlayer = event.target.closest('[data-log-player]');
+      if (logPlayer) {
+        const id = logPlayer.dataset.logPlayer;
+        ui.logFilter = logPlayer.checked
+          ? Array.from(new Set([...ui.logFilter, id]))
+          : ui.logFilter.filter((x) => x !== id);
+        ui.logFilterOpen = true;
+        renderSidebar();
+        return;
+      }
       const input = event.target.closest('[data-setting-input]');
       if (!input) return;
       const s = ui.state;
@@ -3425,6 +3549,7 @@
       sendAction('lobby.settings', { settings: { ...s.settings, [key]: value } });
     });
     document.addEventListener('keydown', handleKeydown);
+    setInterval(updateTurnCountdown, 500);
     document.addEventListener('fullscreenchange', () => {
       if (ui.state && ui.state.phase !== 'lobby') {
         renderFocusBar();

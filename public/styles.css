@@ -506,6 +506,27 @@ a { color: inherit; }
   letter-spacing: .08em;
 }
 .room-chip button:hover { background: rgba(210, 176, 106, .23); }
+.turn-countdown {
+  flex: none;
+  min-width: 34px;
+  height: 22px;
+  padding: 0 7px;
+  border: 1px solid rgba(214, 180, 106, .32);
+  border-radius: 999px;
+  background: rgba(214, 180, 106, .12);
+  color: #ead7a6;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 20px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.turn-countdown.danger { border-color: rgba(201, 83, 71, .65); color: #ffb6a8; background: rgba(201, 83, 71, .16); }
+.arrears-chip {
+  flex: none; height: 22px; padding: 0 8px; border: 1px solid rgba(201, 83, 71, .45);
+  border-radius: 999px; background: rgba(201, 83, 71, .14); color: #ffb3a5;
+  font-size: 9px; font-weight: 700;
+}
 .rate-chip {
   display: inline-flex;
   align-items: center;
@@ -1593,6 +1614,8 @@ a { color: inherit; }
 .player-sub { display: flex; gap: 5px; align-items: center; margin-top: 1px; color: #7d6f58; font-size: 8.6px; white-space: nowrap; overflow: hidden; }
 .player-sub .jail { color: #a14a3e; font-weight: 700; }
 .player-loc { color: #4d665b; font-weight: 700; overflow: hidden; text-overflow: ellipsis; }
+.relief-tag { background: rgba(60, 140, 180, .14); color: #4f8aa8; }
+.arrears-tag { background: rgba(201, 83, 71, .15); color: #b14c40; }
 .loan-tag { color: #a44738; font-weight: 700; }
 .player-money { text-align: right; }
 .player-cash { font-size: 12px; font-weight: 800; color: #245c48; letter-spacing: -.01em; font-variant-numeric: tabular-nums; }
@@ -1686,6 +1709,13 @@ a { color: inherit; }
 .log-rank-bar { height: 3px; margin-top: 2px; border-radius: 99px; background: rgba(25, 51, 46, .08); overflow: hidden; }
 .log-rank-bar i { display: block; height: 100%; border-radius: inherit; background: var(--player-color); opacity: .72; }
 .log-rank-row > b { flex: none; width: 53px; text-align: right; color: #376451; font-size: 8px; font-variant-numeric: tabular-nums; }
+.log-filter { margin: 0 0 7px; border: 1px solid rgba(255, 255, 255, .1); border-radius: 8px; background: rgba(255, 255, 255, .04); }
+.log-filter summary { padding: 5px 8px; color: rgba(244, 236, 218, .65); font-size: 8px; cursor: pointer; }
+.log-filter-grid { display: flex; flex-wrap: wrap; gap: 5px 10px; padding: 2px 8px 6px; }
+.log-filter-grid label { display: flex; align-items: center; gap: 4px; color: rgba(244, 236, 218, .78); font-size: 8px; }
+.log-filter-grid input { accent-color: #d6b46a; }
+.log-filter-actions { display: flex; gap: 5px; padding: 0 8px 7px; }
+.log-filter-actions button { padding: 3px 6px; border: 1px solid rgba(255, 255, 255, .12); border-radius: 5px; background: rgba(255, 255, 255, .06); color: rgba(244, 236, 218, .7); font-size: 7px; }
 .log-list { display: flex; flex-direction: column; gap: 2px; }
 .log-item {
   display: flex;
@@ -2171,6 +2201,18 @@ html[data-theme="daylight"] .board-legend, html[data-theme="paper"] .board-legen
 .bid-controls input { width: 110px; height: 38px; padding: 0 9px; border: 1px solid rgba(25, 51, 46, .16); border-radius: 7px; background: rgba(255, 255, 255, .55); color: var(--ink); font-weight: 700; font-size: 11px; }
 .bid-controls input:focus { outline: none; border-color: var(--gold-deep); }
 .auction-wait { margin: 12px 0 0; padding: 10px 12px; border-radius: 7px; background: rgba(25, 51, 46, .045); color: #7a6d58; font-size: 9px; line-height: 1.65; }
+.auction-roster { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; margin-top: 9px; }
+.auction-roster-label { margin-right: 2px; color: rgba(244, 236, 218, .5); font-size: 8px; letter-spacing: .08em; }
+.auction-roster-player {
+  display: inline-flex; align-items: center; gap: 4px; padding: 3px 7px 3px 3px;
+  border: 1px solid rgba(244, 236, 218, .14); border-radius: 999px;
+  background: rgba(255, 255, 255, .06); color: rgba(244, 236, 218, .78);
+}
+.auction-roster-player .avatar { width: 22px; height: 22px; font-size: 12px; }
+.auction-roster-player small { max-width: 64px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 8px; }
+.auction-roster-player.current { border-color: rgba(214, 180, 106, .7); }
+.auction-roster-player.me { background: rgba(214, 180, 106, .16); }
+.auction-roster-player.passed { opacity: .45; }
 .auction-bank-actions { display: flex; gap: 6px; margin-top: 7px; }
 .auction-bank-actions .btn { flex: 1; }
 .auction-log { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 5px; }
@@ -2240,6 +2282,16 @@ html[data-theme="daylight"] .board-legend, html[data-theme="paper"] .board-legen
 .winner-kicker { margin: 0; font-size: 8px; letter-spacing: .25em; color: var(--gold-deep); font-weight: 800; text-transform: uppercase; }
 .winner-name { margin: 7px 0 4px; font-family: var(--serif); font-size: 34px; line-height: 1.15; color: #2b4439; }
 .winner-sub { color: #8b7c63; font-size: 10px; line-height: 1.6; }
+.final-stats { margin-top: 14px; padding-top: 12px; border-top: 1px solid rgba(25, 51, 46, .1); }
+.final-stats-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 7px; }
+.final-stats-head b { color: #3c5449; font-family: var(--serif); font-size: 12px; }
+.final-stats-head span { color: #94866f; font-size: 8px; }
+.final-stats-scroll { overflow-x: auto; }
+.final-stats table { width: 100%; min-width: 620px; border-collapse: collapse; font-size: 8px; }
+.final-stats th, .final-stats td { padding: 5px 4px; border-bottom: 1px solid rgba(25, 51, 46, .08); text-align: left; white-space: nowrap; }
+.final-stats th { color: #8b7d65; font-weight: 600; }
+.final-stats td { color: #52645a; }
+.final-stats td:first-child { color: #2f443a; font-weight: 700; }
 .podium { margin-top: 15px; display: flex; flex-direction: column; gap: 5px; }
 .podium-row { display: flex; align-items: center; gap: 9px; padding: 8px 10px; border-radius: 7px; background: rgba(25, 51, 46, .045); }
 .podium-row.first { background: rgba(210, 176, 106, .2); border: 1px solid rgba(154, 116, 52, .25); }
@@ -2731,6 +2783,25 @@ html[data-theme="daylight"] .board-legend, html[data-theme="paper"] .board-legen
   .bank-modal-grid { grid-template-columns: 1fr 1fr; }
   .bank-form { flex-direction: column; align-items: stretch; }
   .bank-quick { justify-content: flex-end; }
+}
+@media (max-width: 1100px) and (max-height: 620px) and (orientation: landscape) {
+  .game-screen { height: 100dvh; min-height: 0; overflow: hidden; }
+  .game-layout { flex-direction: row; align-items: stretch; gap: 8px; height: calc(100dvh - 52px); padding: 5px 8px 4px; overflow: hidden; }
+  .topbar { height: 52px; flex-basis: 52px; padding: 0 8px; }
+  .topbar .brand-word { display: none; }
+  .rate-chip { display: none; }
+  .board-stage { flex: 1; min-width: 0; overflow: auto; align-items: center; padding: 0; }
+  .board-stage::before { display: none; }
+  .board { width: min(calc(100dvh - 64px), calc(100vw - 318px)); min-width: 0; flex: none; }
+  .board-footnote { display: none; }
+  .sidebar { width: 300px; min-width: 300px; height: calc(100dvh - 62px); max-height: calc(100dvh - 62px); gap: 6px; }
+  .side-players { padding: 7px; }
+  .player-row { padding: 4px 5px; }
+  .side-tabs { min-height: 0; max-height: none; flex: 1; }
+  .side-tabs .tab-body { max-height: none; }
+  .side-dashboard-wrap { display: none; }
+  .focus-bar { display: none; }
+  .modal-card { max-height: calc(100dvh - 16px); }
 }
 @media (max-width: 430px) {
   .hero h1 { font-size: 58px; }

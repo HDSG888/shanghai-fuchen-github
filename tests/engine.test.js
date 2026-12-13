@@ -411,16 +411,18 @@ test('玩家交易：地产与现金同时交割', () => {
   assert.equal(game.trade, null);
 });
 
-test('带有建筑的地产也可以交易转卖', () => {
+test('带有建筑的地产可以按不低于 50% 估值交易转卖', () => {
   const game = makeGame(2);
   game.properties[3].ownerId = 'a';
   game.properties[3].level = 2;
+  const value = D.BOARD[3].price + 2 * D.getBuildCost(D.BOARD[3]);
+  const cash = Math.ceil((value * 0.5) / 100) * 100;
   perform(game, 'a', 'tradePropose', {
     toId: 'b',
     giveProps: [3],
     wantProps: [],
     giveCash: 0,
-    wantCash: 0,
+    wantCash: cash,
     message: '连房子一起转卖'
   });
   assert.ok(game.trade);
@@ -428,6 +430,45 @@ test('带有建筑的地产也可以交易转卖', () => {
   assert.equal(game.properties[3].ownerId, 'b');
   assert.equal(game.properties[3].level, 2);
   assert.equal(game.trade, null);
+});
+
+test('交易监管：不能以低于 50% 的资产白送地产', () => {
+  const game = makeGame(2);
+  game.properties[3].ownerId = 'a';
+  assert.throws(() => perform(game, 'a', 'tradePropose', {
+    toId: 'b',
+    giveProps: [3],
+    wantProps: [],
+    giveCash: 0,
+    wantCash: 0
+  }), /50%/);
+});
+
+test('救济贷：净资产最低者 1% 利率且每局一次', () => {
+  const game = makeGame(2);
+  player(game, 'b').cash = 1000;
+  perform(game, 'b', 'bankRelief', { amount: 10000 });
+  assert.equal(player(game, 'b').relief, 10000);
+  assert.equal(player(game, 'b').cash, 11000);
+  assert.equal(player(game, 'b').reliefUsed, true);
+  assert.throws(() => perform(game, 'a', 'bankRelief', { amount: 10000 }), /救济贷/);
+});
+
+test('救济贷按 1% 计息且不滚入本金', () => {
+  const game = makeGame(2);
+  player(game, 'b').cash = 1000;
+  perform(game, 'b', 'bankRelief', { amount: 10000 });
+  assert.equal(player(game, 'b').relief, 10000);
+  game.turn.playerId = 'a';
+  game.phase = 'awaitEnd';
+  game.turn.hasRolled = true;
+  perform(game, 'a', 'endTurn');
+  game.phase = 'awaitEnd';
+  game.turn.hasRolled = true;
+  perform(game, 'b', 'endTurn');
+  assert.equal(game.round, 2);
+  assert.equal(player(game, 'b').relief, 10000);
+  assert.equal(player(game, 'b').cash, 10900);
 });
 
 test('债务：抵押资产后支付', () => {
