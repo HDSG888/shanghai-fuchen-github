@@ -866,7 +866,7 @@
         $('#modalRoot').innerHTML = '';
         ui.modalSig = '';
       }
-      document.title = '商海浮沉 · 局域网大富翁';
+      document.title = window.DSH_I18N ? window.DSH_I18N.translate('商海浮沉 · 局域网大富翁') : '商海浮沉 · 局域网大富翁';
       $('#connectionBanner').hidden = true;
       renderThemePanel();
       return;
@@ -885,7 +885,9 @@
       renderBoardArea();
       renderSidebar();
     }
-    document.title = `房间 ${s.code} · 商海浮沉`;
+    document.title = window.DSH_I18N
+      ? window.DSH_I18N.translate(`房间 ${s.code} · 商海浮沉`)
+      : `房间 ${s.code} · 商海浮沉`;
     renderModals();
     renderThemePanel();
     if (!ui.connected) {
@@ -924,6 +926,12 @@
     return `<div class="room-chip"><span>房间</span><strong>${esc(ui.state.code)}</strong><button type="button" data-act="copyInvite">复制邀请</button></div>`;
   }
 
+  function languageChip() {
+    const i18n = window.DSH_I18N;
+    const label = i18n ? i18n.label() : '中文';
+    return `<button class="theme-launch lang-launch" type="button" data-act="language" title="切换语言"><span class="lang-glyph">文</span><span class="lang-label">${esc(label)}</span></button>`;
+  }
+
   function renderLobbyTopbar() {
     const s = ui.state;
     const host = s.players.find((p) => p.id === s.hostId);
@@ -935,6 +943,7 @@
       <div class="topbar-center">${roomChip()}</div>
       <div class="topbar-right">
         <button class="icon-btn theme-trigger" type="button" data-act="theme" title="切换界面主题">◐</button>
+        ${languageChip()}
         ${connPill()}
         ${s.hostId === ui.meId ? '<button class="btn btn-ghost btn-sm close-room-btn" type="button" data-act="closeRoom">关闭房间</button>' : ''}
         <button class="btn btn-ghost btn-sm" type="button" data-act="leave">离开</button>
@@ -1160,6 +1169,7 @@
       </div>
       <div class="topbar-right">
         <button class="icon-btn theme-trigger" type="button" data-act="theme" title="切换界面主题">◐</button>
+        ${languageChip()}
         ${connPill()}
         ${s.hostId === ui.meId ? '<button class="btn btn-ghost btn-sm close-room-btn" type="button" data-act="closeRoom">关闭房间</button>' : ''}
         ${ended ? '<button class="btn btn-primary btn-sm" type="button" data-act="showResult">结果</button>' : ''}
@@ -1684,7 +1694,9 @@
     const g = s.game;
     const p = me();
     const bank = g.bank || { liquidity: 0, depositRate: 0.02, loanRate: 0.05, deposits: 0, loans: 0, utilization: 0 };
-    const canBank = isNormalPhase(g);
+    const normalBank = isNormalPhase(g);
+    const auctionBank = g.phase === 'auction';
+    const canBank = normalBank || auctionBank;
     const bankAssets = BOARD.filter((tile) => g.properties[tile.i] && g.properties[tile.i].bankOwned);
     return `
       <div class="bank-tab">
@@ -1721,10 +1733,10 @@
           <div><span>我的贷款利率</span><b class="${p.loanOverdue ? 'red' : ''}">${p.loan > 0 ? pct(p.loanRate) : '—'}${p.loanOverdue ? ' · 欠息' : ''}</b></div>
         </div>
         <div class="bank-actions">
-          <button class="btn btn-primary btn-sm" type="button" data-act="openBank" data-mode="deposit" ${canBank ? '' : 'disabled'}>存款</button>
+          <button class="btn btn-primary btn-sm" type="button" data-act="openBank" data-mode="deposit" ${normalBank ? '' : 'disabled'}>存款</button>
           <button class="btn btn-ghost btn-sm" type="button" data-act="openBank" data-mode="withdraw" ${canBank ? '' : 'disabled'}>取款</button>
           <button class="btn btn-dark btn-sm" type="button" data-act="openBank" data-mode="borrow" ${canBank ? '' : 'disabled'}>贷款</button>
-          <button class="btn btn-ghost btn-sm" type="button" data-act="openBank" data-mode="repay" ${canBank ? '' : 'disabled'}>还款</button>
+          <button class="btn btn-ghost btn-sm" type="button" data-act="openBank" data-mode="repay" ${normalBank ? '' : 'disabled'}>还款</button>
         </div>
         <p class="trade-note">贷款按余额阶梯计息：2 万以内 3%，2–5 万 4.5%，5 万以上 6%。利息每轮先从现金扣、再扣存款；不足部分记为欠息，欠息按 8% 计罚，本金不再滚利息。</p>
         ${bankAssets.length ? `
@@ -1902,6 +1914,12 @@
         ui.modalSig = 'help';
         return;
       }
+      if (ui.manualModal && ui.manualModal.type === 'language') {
+        root.innerHTML = languageModal();
+        root.dataset.sig = 'language';
+        ui.modalSig = 'language';
+        return;
+      }
       root.innerHTML = '';
       ui.modalSig = '';
       return;
@@ -1969,6 +1987,7 @@
     if (type === 'bank') return bankModal();
     if (type === 'player') return playerModal(payload.id);
     if (type === 'help') return helpModal();
+    if (type === 'language') return languageModal();
     return '';
   }
 
@@ -2083,7 +2102,7 @@
     const nextRent = tile.rent * RENT_MULTIPLIERS[pending.nextLevel];
     const canPay = me().cash >= pending.cost;
     return modalShell({
-      eyebrow: 'DEVELOPMENT · 加盖',
+      eyebrow: 'DEVELOPMENT',
       title: '回到自己的街区',
       sub: `「${esc(tile.name)}」· ${esc(LEVEL_NAMES[prop.level])} → ${esc(LEVEL_NAMES[pending.nextLevel])}`,
       dismissible: false,
@@ -2122,8 +2141,11 @@
     const isMine = pending.playerId === ui.meId;
     const p = playerById(pending.playerId);
     const chance = pending.deck === 'chance';
+    const localizedCard = window.DSH_I18N ? window.DSH_I18N.card(card.id) : null;
+    const cardTitle = localizedCard ? localizedCard.title : card.title;
+    const cardText = localizedCard ? localizedCard.text : card.text;
     return modalShell({
-      eyebrow: chance ? 'CHANCE · 机会' : 'FATE · 命运',
+      eyebrow: chance ? 'CHANCE' : 'FATE',
       title: chance ? '机会卡' : '命运卡',
       sub: `${esc(p ? p.name : '玩家')} 抽到了一张${chance ? '机会' : '命运'}卡`,
       dismissible: false,
@@ -2134,8 +2156,8 @@
             <span class="draw-deck">${chance ? 'CHANCE' : 'FATE'} · ${esc(card.id.toUpperCase())}</span>
             <span class="draw-symbol">${chance ? '?' : '命'}</span>
             <div>
-              <div class="draw-title">${esc(card.title)}</div>
-              <p class="draw-text">${esc(card.text)}</p>
+              <div class="draw-title">${esc(cardTitle)}</div>
+              <p class="draw-text">${esc(cardText)}</p>
             </div>
             <span class="draw-wait">${isMine ? '翻开后立即执行' : '等待对方翻开'}</span>
           </div>
@@ -2246,7 +2268,7 @@
     const prop = g.properties[a.tileIndex];
     const owner = prop.ownerId ? playerById(prop.ownerId) : null;
     const bidder = playerById(a.turnId);
-    const min = a.highestBid ? a.highestBid + AUCTION_STEP : AUCTION_MIN;
+    const min = a.highestBid ? a.highestBid + AUCTION_STEP : (a.reserve || AUCTION_MIN);
     const myBidTurn = a.turnId === ui.meId;
     const mine = me();
     const passed = (id) => a.passedIds.includes(id);
@@ -2271,7 +2293,7 @@
     return modalShell({
       eyebrow: 'AUCTION · LIVE',
       title: `竞拍「${esc(tile.name)}」`,
-      sub: `流拍地产公开拍卖 · 起拍 ${money(AUCTION_MIN)} · 每次加价至少 ${money(AUCTION_STEP)}`,
+      sub: `银行清算拍卖 · 底价 ${money(a.reserve || AUCTION_MIN)} · 每次加价至少 ${money(AUCTION_STEP)}`,
       dismissible: false,
       body: `
         ${deedBanner(tile, prop, owner, true)}
@@ -2287,7 +2309,11 @@
             <button class="btn btn-primary btn-sm" type="button" data-act="bid" ${mine.cash < min ? 'disabled' : ''}>出价</button>
             <button class="btn btn-ghost btn-sm" type="button" data-act="passBid" ${a.highestBidderId === ui.meId ? 'disabled' : ''}>放弃</button>
           </div>
-          <p class="auction-wait">${mine.cash < min ? `现金不足 ${money(min)}，只能放弃。` : `你当前现金 ${money(mine.cash)}，出价不可超过现金。`}</p>
+          <div class="auction-bank-actions">
+            <button class="btn btn-ghost btn-sm" type="button" data-act="openBank" data-mode="withdraw" ${mine.deposit > 0 ? '' : 'disabled'}>取存款</button>
+            <button class="btn btn-ghost btn-sm" type="button" data-act="openBank" data-mode="borrow" ${mine.borrowable > 0 ? '' : 'disabled'}>贷款</button>
+          </div>
+          <p class="auction-wait">${mine.cash < min ? `现金不足 ${money(min)}；可以先取存款或申请贷款。` : `你当前现金 ${money(mine.cash)}；出价不可超过现金。`}</p>
         ` : `
           <p class="auction-wait">正在等待 <b>${esc(bidder ? bidder.name : '玩家')}</b> 出价或放弃。${bidder && !bidder.online ? ' 对方当前离线。' : ''}</p>
         `}
@@ -2461,9 +2487,10 @@
       repay: { title: '偿还贷款', hint: '还款优先冲抵欠息，再冲抵本金；本金可以继续欠着，不会被强制平账。欠息按 8% 计罚。', action: 'bankRepay', min: 100, step: 1 }
     }[mode] || {};
     const max = Math.max(0, Math.floor(bankMaxFor(mode)));
-    const disabled = max < modeMeta.min || !['awaitRoll', 'awaitEnd'].includes(g.phase) || Boolean(g.pending) || Boolean(g.auction);
+    const auctionBank = g.phase === 'auction' && ['withdraw', 'borrow'].includes(mode);
+    const disabled = max < modeMeta.min || (!['awaitRoll', 'awaitEnd'].includes(g.phase) && !auctionBank) || Boolean(g.pending) || (Boolean(g.auction) && !auctionBank);
     return modalShell({
-      eyebrow: 'CITY BANK · 银行',
+      eyebrow: 'CITY BANK',
       title: '城市银行',
       sub: `资金池 ${money(bank.liquidity)} · 存款池 ${money(bank.deposits || 0)} · 阶梯贷款利率`,
       dismissible: true,
@@ -2482,7 +2509,7 @@
           <div class="bank-stat"><span>可借额度</span><b>${money(p.borrowable)}</b></div>
         </div>
         <div class="bank-mode-pills">
-          ${['deposit', 'withdraw', 'borrow', 'repay'].map((key) => `<button type="button" class="target-pill ${mode === key ? 'active' : ''}" data-act="bankMode" data-mode="${key}">${key === 'deposit' ? '存款' : key === 'withdraw' ? '取款' : key === 'borrow' ? '贷款' : '还款'}</button>`).join('')}
+          ${(g.phase === 'auction' ? ['withdraw', 'borrow'] : ['deposit', 'withdraw', 'borrow', 'repay']).map((key) => `<button type="button" class="target-pill ${mode === key ? 'active' : ''}" data-act="bankMode" data-mode="${key}">${key === 'deposit' ? '存款' : key === 'withdraw' ? '取款' : key === 'borrow' ? '贷款' : '还款'}</button>`).join('')}
         </div>
         <div class="bank-form">
           <div class="field">
@@ -2569,7 +2596,7 @@
             <textarea id="tradeMessage" maxlength="80" placeholder="例如：这条街对你没用，换点现金如何？"></textarea>
           </div>
         </div>
-        <p class="trade-note">带建筑的地产不可直接交易；抵押中的地产会连同抵押状态一起交割。</p>
+        <p class="trade-note">带建筑的地产可以连同建筑一起交易；抵押中的地产会连同抵押状态一起交割。</p>
       `,
       foot: `
         <button class="btn btn-ghost" type="button" data-act="closeModal">取消</button>
@@ -2618,9 +2645,150 @@
     });
   }
 
-  function helpModal() {
+  function languageModal() {
+    const i18n = window.DSH_I18N;
+    const current = i18n ? i18n.state.lang : 'zh';
+    const meta = i18n ? i18n.meta : { zh: { label: '中文' }, en: { label: 'English' }, ru: { label: 'Русский (β)' } };
+    const tr = (text) => i18n ? i18n.translate(text) : text;
     return modalShell({
-      eyebrow: 'HOW TO PLAY · 游戏说明',
+      eyebrow: 'LANGUAGE',
+      title: tr('选择语言'),
+      sub: tr('切换语言'),
+      dismissible: true,
+      narrow: true,
+      body: `
+        <div class="language-options">
+          ${['zh', 'en', 'ru'].map((lang) => `
+            <button class="language-option ${current === lang ? 'active' : ''}" type="button" data-act="languagePick" data-lang="${lang}">
+              <span>${esc(meta[lang].label)}</span>
+              <small>${lang === 'zh' ? '简体中文' : lang === 'en' ? 'English' : 'Русский · beta'}</small>
+              ${current === lang ? '<b>✓</b>' : ''}
+            </button>`).join('')}
+        </div>
+        <label class="language-stress">
+          <input type="checkbox" data-act="languageStress" ${i18n && i18n.state.stress ? 'checked' : ''}>
+          <span>${esc(tr('显示俄语重音'))}</span>
+        </label>
+        <p class="modal-note">${esc(tr('棋盘中的城市名称保留中文，以尊重当地文化。'))}</p>
+      `,
+      foot: `<button class="btn btn-ghost" type="button" data-act="closeModal">${esc(tr('关闭'))}</button>`
+    });
+  }
+
+  function openLanguageConfirm(lang) {
+    const i18n = window.DSH_I18N;
+    if (!i18n) return;
+    const meta = i18n.meta[lang];
+    if (!meta || lang === i18n.state.lang) {
+      ui.manualModal = null;
+      renderModals();
+      return;
+    }
+    const root = $('#confirmRoot');
+    root.innerHTML = `
+      <div class="confirm-backdrop" data-act="languageCancel">
+        <div class="confirm-card" role="dialog" aria-modal="true" aria-label="${esc(meta.title)}">
+          <p class="confirm-eyebrow">LANGUAGE</p>
+          <h3 class="confirm-title">${esc(meta.title)}</h3>
+          <p class="confirm-message">${esc(meta.body)}</p>
+          <div class="confirm-actions">
+            <button class="btn btn-ghost" type="button" data-act="languageCancel">${esc(meta.cancel)}</button>
+            <button class="btn btn-primary" type="button" data-act="languageConfirm" data-lang="${lang}">${esc(meta.confirm)}</button>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  function closeLanguageConfirm() {
+    $('#confirmRoot').innerHTML = '';
+  }
+
+  function helpModalEn() {
+    return modalShell({
+      eyebrow: 'HOW TO PLAY',
+      title: 'Merchant Tycoon · Rules',
+      sub: 'From dice to banking, from building to bankruptcy.',
+      dismissible: true,
+      wide: true,
+      body: `
+        <div class="help-sections">
+          <section class="help-section"><h4><i>01</i> Turns & movement</h4>
+            <p>Roll two dice on the host's 40 / 48 / 56 tile board. Doubles grant another action; three doubles send you to jail. Passing or landing on Start pays <b>¥2,000</b>.</p>
+            <p>In jail, pay <b>¥500</b>, use a release card, or roll doubles. The host can set a 45 / 60 / 90 second turn timer; timeouts skip the turn or use the default choice.</p>
+          </section>
+          <section class="help-section"><h4><i>02</i> Property & rent</h4>
+            <p>Land on an unowned property to buy it, or decline to trigger a public auction. Build by landing on your own property again or from its deed. The four levels are Cabin → House → Villa → Manor.</p>
+            <p>You do not need a full color group to build, but if you own several properties in a group, build evenly from the lowest level. A complete, unmortgaged color group doubles vacant-land rent.</p>
+            <ul><li>Rent rises with every building level.</li><li>Mortgage for 50% of land value; redeem for 10% interest; mortgaged property collects no rent and cannot be built on.</li><li>Selling a building refunds half its cost.</li></ul>
+          </section>
+          <section class="help-section"><h4><i>03</i> Auction & trade</h4>
+            <p>After a declined purchase, all active players bid in turn. The reserve is <b>50% of land price</b> (rounded up to ¥100), with a minimum increment of ¥100. You may withdraw savings or take a normal-rate bank loan during bidding. If the reserve is not met, the property stays with the bank.</p>
+            <p>Any player can propose a trade in a normal phase: cash plus property, with up to 80 characters of message. Built property can be sold together with its buildings; mortgaged property transfers with its mortgage.</p>
+          </section>
+          <section class="help-section"><h4><i>04</i> City Bank</h4>
+            <p>Deposit rates float with total deposits. Loan rates are tiered by outstanding principal: <b>3% up to 20k, 4.5% for 20–50k, 6% above 50k</b> per round. Interest is deducted from cash, then savings; any shortfall becomes arrears and is charged 8% per round. Principal is never force-settled and interest is not added to principal.</p>
+            <p>Borrowing is capped by net worth, 10% of the bank reserve, and ¥100,000. While you have a loan, you cannot transfer cash to another player through a trade. The bank-owned assets list shows recovered properties; land on one to buy it and rebuild.</p>
+          </section>
+          <section class="help-section"><h4><i>05</i> Chance, Fate & special tiles</h4>
+            <p>Chance and Fate cards include cash, movement, repairs, dividends, release cards and jail. City and luxury taxes feed the Free Parking pot. Utilities also pay their owner <b>¥300 per property per round</b>.</p>
+          </section>
+          <section class="help-section"><h4><i>06</i> Debt, bankruptcy & victory</h4>
+            <p>If cash is short, mortgage, sell buildings, withdraw savings or borrow. If you still cannot pay, declare bankruptcy. The bank first covers the creditor's unpaid amount up to its available reserve, then takes the bankrupt player's cash, savings and property; loans are written off.</p>
+            <p><b>Survival:</b> last non-bankrupt player wins. <b>Round limit:</b> after 20 / 30 / 50 / 80 rounds, highest net worth wins. Net worth = cash + savings + property + buildings − principal − arrears. If the winner's net worth is negative after settlement, <b>the bank wins</b>.</p>
+          </section>
+        </div>
+        <div class="help-facts"><span>Start +¥2,000</span><span>Bail ¥500</span><span>Turns 45 / 60 / 90s</span><span>Bank 50k–2M</span><span>Surrender / close 2s confirm</span><span>High contrast</span></div>
+        <p class="trade-note" style="margin-top:12px">Board city names remain in Chinese to respect local culture. Server logs and error messages remain in Chinese. Your language choice is local to this browser.</p>`,
+      foot: '<button class="btn btn-primary" type="button" data-act="closeModal">Start playing</button>'
+    });
+  }
+
+  function helpModalRu() {
+    return modalShell({
+      eyebrow: 'КАК ИГРАТЬ',
+      title: 'Правила игры',
+      sub: 'От кубиков до банка, от стройки до банкротства.',
+      dismissible: true,
+      wide: true,
+      body: `
+        <div class="help-sections">
+          <section class="help-section"><h4><i>01</i> Ходы и движение</h4>
+            <p>Бросайте два кубика на доске хозяина на 40 / 48 / 56 клеток. Дубль даёт дополнительный ход; три дубля отправляют в тюрьму. Проход или остановка на Старте приносит <b>¥2,000</b>.</p>
+            <p>В тюрьме заплатите <b>¥500</b>, используйте карту освобождения или выбросьте дубль. Хозяин может задать лимит хода 45 / 60 / 90 секунд; по таймауту ход пропускается или выбирается вариант по умолчанию.</p>
+          </section>
+          <section class="help-section"><h4><i>02</i> Недвижимость и аренда</h4>
+            <p>Остановитесь на свободном объекте, чтобы купить его, или откажитесь — тогда начнётся аукцион. Стройте, снова попадая на свою недвижимость, или через документ. Уровни: хижина → дом → вилла → поместье.</p>
+            <p>Для стройки не нужна полная цветовая группа, но при нескольких объектах группы стройте равномерно с низшего уровня. Полная группа без залога удваивает аренду пустой земли.</p>
+            <ul><li>Аренда растёт с каждым уровнем.</li><li>Залог даёт 50% стоимости земли; выкуп — с 10% процентом; заложенный объект не приносит аренду и не застраивается.</li><li>Продажа постройки возвращает половину стоимости.</li></ul>
+          </section>
+          <section class="help-section"><h4><i>03</i> Аукцион и сделки</h4>
+            <p>После отказа все активные игроки торгуются по очереди. Резерв — <b>50% цены земли</b> (с округлением вверх до ¥100), шаг — ¥100. Во время торгов можно снять вклад или взять обычный кредит. Если резерв не достигнут, объект остаётся у банка.</p>
+            <p>Любой игрок может предложить сделку в обычной фазе: деньги плюс недвижимость, сообщение до 80 символов. Застроенный объект продаётся вместе с постройками; заложенный — вместе с залогом.</p>
+          </section>
+          <section class="help-section"><h4><i>04</i> Городской банк</h4>
+            <p>Ставка по вкладам зависит от суммы вкладов. Кредит считается ступенями: <b>3% до 20 тыс., 4,5% на 20–50 тыс., 6% свыше 50 тыс.</b> за раунд. Проценты списываются с наличных, затем с вклада; недостаток становится задолженностью с 8% за раунд. Основной долг не взыскивается принудительно, проценты не добавляются к нему.</p>
+            <p>Кредит ограничен капиталом, 10% резерва банка и ¥100,000. При наличии кредита нельзя передавать наличные другому игроку через сделку. В списке активов банка видны изъятые объекты; остановитесь на них, чтобы купить и застроить заново.</p>
+          </section>
+          <section class="help-section"><h4><i>05</i> Шанс, Судьба и особые клетки</h4>
+            <p>Карты Шанса и Судьбы дают деньги, перемещение, ремонт, дивиденды, освобождение и тюрьму. Городской налог и налог на роскошь пополняют банк Бесплатной парковки. Коммунальные предприятия приносят владельцу <b>¥300 за объект за раунд</b>.</p>
+          </section>
+          <section class="help-section"><h4><i>06</i> Долги, банкротство и победа</h4>
+            <p>Если денег не хватает, заложите недвижимость, продайте постройки, снимите вклад или возьмите кредит. Если оплатить невозможно — объявите банкротство. Банк сначала покрывает долг кредитору в пределах резерва, затем забирает наличные, вклады и недвижимость банкрота; кредиты списываются.</p>
+            <p><b>Выживание:</b> побеждает последний небанкрот. <b>Лимит раундов:</b> после 20 / 30 / 50 / 80 раундов побеждает наибольший капитал. Капитал = наличные + вклады + недвижимость + постройки − основной долг − задолженность. Если после расчёта капитал победителя отрицателен, <b>побеждает банк</b>.</p>
+          </section>
+        </div>
+        <div class="help-facts"><span>Старт +¥2,000</span><span>Залог ¥500</span><span>Ход 45 / 60 / 90с</span><span>Банк 50 тыс.–2 млн</span><span>Сдаться / закрыть — 2с</span><span>Высокий контраст</span></div>
+        <p class="trade-note" style="margin-top:12px">Названия городов на доске остаются на китайском в знак уважения к культуре. Журнал сервера и ошибки остаются на китайском. Выбор языка хранится только в этом браузере.</p>`,
+      foot: '<button class="btn btn-primary" type="button" data-act="closeModal">Начать игру</button>'
+    });
+  }
+
+  function helpModal() {
+    const lang = window.DSH_I18N ? window.DSH_I18N.state.lang : 'zh';
+    if (lang === 'en') return helpModalEn();
+    if (lang === 'ru') return helpModalRu();
+    return modalShell({
+      eyebrow: 'HOW TO PLAY',
       title: '商海浮沉 · 规则手册',
       sub: '从掷骰到银行，从加盖到破产，一页看懂。',
       dismissible: true,
@@ -2649,8 +2817,8 @@
           </section>
           <section class="help-section">
             <h4><i>03</i> 拍卖与交易</h4>
-            <p>放弃购买后，所有未破产玩家依次竞拍；起拍 <b>¥100</b>，每次加价至少 <b>¥100</b>。最高出价者获得地契，流拍则仍归银行。</p>
-            <p><b>任何玩家</b>都可以在正常阶段发起交易：现金 + 地产自由组合，附言最多 80 字。带有建筑的地产也可以连同建筑一起转卖。对方可在「交易」页接受或拒绝；邀请约 2 轮内有效。</p>
+            <p>放弃购买后，所有未破产玩家依次竞拍；底价为地价的 <b>50%</b>（向上取整到 ¥100），每次加价至少 <b>¥100</b>。竞价中可以取回存款或向银行申请正常利率贷款。最高出价者获得地契，未达底价则流拍，仍归银行。</p>
+            <p><b>任何玩家</b>都可以在正常阶段发起交易：现金 + 地产自由组合，附言最多 80 字。带有建筑的地产可以连同建筑一起转卖；抵押中的地产会连同抵押状态一起交割。对方可在「交易」页接受或拒绝；邀请约 2 轮内有效。</p>
           </section>
           <section class="help-section">
             <h4><i>04</i> 城市银行</h4>
@@ -2694,7 +2862,12 @@
         ui.gameoverDismissed = true;
         ui.manualModal = null;
         renderModals();
+        return;
       }
+      // Close the bank/help overlay and return to the pending auction/decision.
+      ui.manualModal = null;
+      ui.forceModal = true;
+      renderModals();
       return;
     }
     ui.manualModal = null;
@@ -2739,7 +2912,7 @@
       closeManualModal();
       return;
     }
-    if (ui.busy && !['copyInvite', 'copyCode', 'sound', 'tab', 'tradeTarget', 'help', 'showResult', 'theme', 'themeChoice', 'closeTheme', 'contrast'].includes(act)) return;
+    if (ui.busy && !['copyInvite', 'copyCode', 'sound', 'tab', 'tradeTarget', 'help', 'showResult', 'theme', 'themeChoice', 'closeTheme', 'contrast', 'language', 'languagePick', 'languageStress', 'languageConfirm', 'languageCancel'].includes(act)) return;
 
     if (act === 'theme') {
       ui.themeOpen = !ui.themeOpen;
@@ -2815,6 +2988,44 @@
     }
     if (act === 'help') {
       openManualModal('help');
+      return;
+    }
+    if (act === 'language') {
+      ui.themeOpen = false;
+      renderThemePanel();
+      ui.manualModal = { type: 'language' };
+      ui.forceModal = true;
+      renderModals();
+      sfx('click');
+      return;
+    }
+    if (act === 'languagePick') {
+      openLanguageConfirm(el.dataset.lang);
+      sfx('click');
+      return;
+    }
+    if (act === 'languageStress') {
+      const i18n = window.DSH_I18N;
+      if (i18n) i18n.setStress(Boolean(el.checked));
+      sfx('click');
+      return;
+    }
+    if (act === 'languageConfirm') {
+      const i18n = window.DSH_I18N;
+      if (i18n) i18n.setLanguage(el.dataset.lang, undefined, true);
+      closeLanguageConfirm();
+      ui.manualModal = null;
+      ui.forceModal = false;
+      renderModals();
+      sfx('click');
+      return;
+    }
+    if (act === 'languageCancel') {
+      closeLanguageConfirm();
+      if (ui.manualModal && ui.manualModal.type === 'language') {
+        ui.forceModal = true;
+        renderModals();
+      }
       return;
     }
     if (act === 'showResult') {
@@ -3013,11 +3224,13 @@
     }
     if (act === 'openBank') {
       const g = ui.state.game;
-      if (!isNormalPhase(g)) {
+      const requested = el.dataset.mode || 'deposit';
+      const auctionBank = g.phase === 'auction' && ['withdraw', 'borrow'].includes(requested);
+      if (!isNormalPhase(g) && !auctionBank) {
         toast('请先处理完当前事项，再前往银行。', 'error');
         return;
       }
-      ui.bankMode = el.dataset.mode || 'deposit';
+      ui.bankMode = requested;
       openManualModal('bank');
       sfx('click');
       return;

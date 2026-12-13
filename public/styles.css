@@ -2171,6 +2171,8 @@ html[data-theme="daylight"] .board-legend, html[data-theme="paper"] .board-legen
 .bid-controls input { width: 110px; height: 38px; padding: 0 9px; border: 1px solid rgba(25, 51, 46, .16); border-radius: 7px; background: rgba(255, 255, 255, .55); color: var(--ink); font-weight: 700; font-size: 11px; }
 .bid-controls input:focus { outline: none; border-color: var(--gold-deep); }
 .auction-wait { margin: 12px 0 0; padding: 10px 12px; border-radius: 7px; background: rgba(25, 51, 46, .045); color: #7a6d58; font-size: 9px; line-height: 1.65; }
+.auction-bank-actions { display: flex; gap: 6px; margin-top: 7px; }
+.auction-bank-actions .btn { flex: 1; }
 .auction-log { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 5px; }
 .bid-history { padding: 3px 6px; border-radius: 4px; background: rgba(25, 51, 46, .06); color: #746650; font-size: 7.5px; }
 
@@ -3239,6 +3241,38 @@ body { background: var(--t-body-bg); }
   letter-spacing: .05em;
 }
 .theme-launch:hover { color: var(--t-landing-text); background: rgba(255, 255, 255, .14); }
+.lang-launch { display: inline-flex; align-items: center; gap: 5px; }
+.lang-glyph { font-family: var(--serif); font-size: 12px; }
+.lang-label { font-size: 9px; letter-spacing: .02em; }
+.language-options { display: grid; gap: 6px; }
+.language-option {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 2px 10px;
+  width: 100%;
+  padding: 10px 11px;
+  border: 1px solid rgba(25, 51, 46, .12);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, .34);
+  color: #2f443a;
+  text-align: left;
+}
+.language-option span { font-size: 12px; font-weight: 700; }
+.language-option small { grid-column: 1; color: #8b7e68; font-size: 8px; }
+.language-option b { grid-column: 2; grid-row: 1 / span 2; color: #9d7b31; }
+.language-option.active { border-color: rgba(154, 116, 52, .45); background: rgba(231, 200, 119, .2); }
+.language-stress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  color: #6f6250;
+  font-size: 9px;
+  cursor: pointer;
+}
+.language-stress input { accent-color: #a47d35; }
+.confirm-title { margin: 5px 0 7px; color: #253d33; font-family: var(--serif); font-size: 21px; letter-spacing: .02em; }
 .theme-trigger { font-family: var(--serif); font-size: 16px; }
 .theme-panel {
   position: fixed;
@@ -3369,5 +3403,6 @@ body,
   .theme-panel { top: 62px; right: 12px; padding: 12px; }
   .theme-launch { margin-left: 4px; }
   .theme-launch span { display: none; }
+  .theme-launch.lang-launch .lang-glyph { display: inline; }
   .topbar .theme-trigger { display: none; }
 }

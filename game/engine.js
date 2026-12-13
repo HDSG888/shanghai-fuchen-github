@@ -925,6 +925,11 @@ function startAuction(game, tileIndex, lander, rng) {
     });
   const first = ordered.find((p) => p.id !== lander.id) || ordered[0];
   void rng;
+  const tile = game.board[tileIndex];
+  const reserve = Math.max(
+    AUCTION_MIN,
+    Math.ceil((Number(tile.price) * 0.5) / AUCTION_STEP) * AUCTION_STEP
+  );
   game.auction = {
     tileIndex,
     initiatorId: lander.id,
@@ -932,17 +937,17 @@ function startAuction(game, tileIndex, lander, rng) {
     turnId: first.id,
     highestBid: 0,
     highestBidderId: null,
+    reserve,
     passedIds: [],
     bids: [],
     startedAt: Date.now()
   };
   game.phase = 'auction';
-  const tile = game.board[tileIndex];
-  addLog(game, 'auction', `「${tile.name}」进入拍卖，起拍价 ${formatMoney(AUCTION_MIN)}，由 ${first.name} 先出价。`);
+  addLog(game, 'auction', `「${tile.name}」进入拍卖，底价 ${formatMoney(reserve)}，由 ${first.name} 先出价。`);
 }
 
 function minimumBid(auction) {
-  return auction.highestBid > 0 ? auction.highestBid + AUCTION_STEP : AUCTION_MIN;
+  return auction.highestBid > 0 ? auction.highestBid + AUCTION_STEP : (auction.reserve || AUCTION_MIN);
 }
 
 function advanceAuction(game) {
@@ -1372,6 +1377,7 @@ function requireBankAccess(game, playerId, options) {
   if (player.bankrupt) fail('已淘汰玩家不能办理银行业务。', 'BANKRUPT');
   const normal = ['awaitRoll', 'awaitEnd'].includes(game.phase) && !game.pending && !game.auction;
   if (normal) return player;
+  if (opts.auctionAllowed && game.phase === 'auction' && game.auction) return player;
   if (
     opts.debtAllowed &&
     game.phase === 'debt' &&
@@ -1402,7 +1408,7 @@ function bankDepositAction(game, playerId, payload) {
 }
 
 function bankWithdrawAction(game, playerId, payload) {
-  const player = requireBankAccess(game, playerId, { debtAllowed: true });
+  const player = requireBankAccess(game, playerId, { debtAllowed: true, auctionAllowed: true });
   const amount = Math.round(Number(payload && payload.amount));
   if (!Number.isFinite(amount) || amount <= 0) fail('请输入有效的取款金额。', 'BAD_AMOUNT');
   if (amount > player.deposit) fail('取款金额不能超过存款余额。', 'NO_DEPOSIT');
@@ -1416,7 +1422,7 @@ function bankWithdrawAction(game, playerId, payload) {
 }
 
 function bankBorrowAction(game, playerId, payload) {
-  const player = requireBankAccess(game, playerId, { debtAllowed: true });
+  const player = requireBankAccess(game, playerId, { debtAllowed: true, auctionAllowed: true });
   if (player.arrears > 0) fail('有欠息时不能新增贷款，请先还清欠息。', 'ARREARS_LOCK');
   const amount = bankAmount(payload && payload.amount, BANK_MIN_LOAN, BANK_STEP);
   const available = availableBorrow(game, player);

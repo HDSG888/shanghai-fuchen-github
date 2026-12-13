@@ -331,14 +331,31 @@ test('放弃购买进入拍卖，最高价成交并进入银行', () => {
   assert.equal(game.phase, 'auction');
   assert.equal(game.auction.tileIndex, 3);
   assert.equal(game.auction.turnId, 'b');
-  perform(game, 'b', 'bid', { amount: 500 });
-  assert.equal(game.auction.highestBid, 500);
+  const reserve = game.auction.reserve;
+  assert.equal(reserve, Math.max(D.AUCTION_MIN, Math.ceil((D.BOARD[3].price * 0.5) / D.AUCTION_STEP) * D.AUCTION_STEP));
+  perform(game, 'b', 'bid', { amount: reserve });
+  assert.equal(game.auction.highestBid, reserve);
   assert.equal(game.auction.turnId, 'a');
   perform(game, 'a', 'passBid');
   assert.equal(game.properties[3].ownerId, 'b');
-  assert.equal(player(game, 'b').cash, 14500);
-  assert.equal(game.bank.reserve, beforeBank + 500);
+  assert.equal(player(game, 'b').cash, 15000 - reserve);
+  assert.equal(game.bank.reserve, beforeBank + reserve);
   assert.equal(game.phase, 'awaitEnd');
+});
+
+test('拍卖中可以从银行取存款并贷款', () => {
+  const game = makeGame(2);
+  perform(game, 'a', 'roll', {}, [1, 2]);
+  perform(game, 'a', 'decline');
+  assert.equal(game.phase, 'auction');
+  player(game, 'b').deposit = 1000;
+  perform(game, 'b', 'bankWithdraw', { amount: 1000 });
+  assert.equal(player(game, 'b').cash, 16000);
+  assert.equal(player(game, 'b').deposit, 0);
+  perform(game, 'b', 'bankBorrow', { amount: 1000 });
+  assert.equal(player(game, 'b').cash, 17000);
+  assert.equal(player(game, 'b').loan, 1000);
+  assert.equal(game.phase, 'auction');
 });
 
 test('购买土地与建造的费用进入银行', () => {
