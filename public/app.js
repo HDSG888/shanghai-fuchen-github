@@ -1925,7 +1925,7 @@
       return;
     }
     const decision = decisionForState();
-    if (decision) {
+    if (decision && !(ui.manualModal && ui.manualModal.type === 'bank')) {
       if (ui.manualModal) ui.manualModal = null;
       const sig = `${decision.key}:${ui.state.serverTime || ''}`;
       // 拍卖每次状态更新都需要刷新；其他决策只在关键值变化时刷新。
