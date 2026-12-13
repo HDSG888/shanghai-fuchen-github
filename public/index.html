@@ -18,6 +18,26 @@
       }
     } catch (e) {}
   </script>
+  <script>
+    (function () {
+      var ua = navigator.userAgent || '';
+      var uaMobile = navigator.userAgentData && navigator.userAgentData.mobile === true;
+      var mobile = uaMobile ||
+        /Android|iPhone|iPad|iPod|Mobile|Windows Phone/i.test(ua) ||
+        (navigator.maxTouchPoints > 1 && window.innerWidth <= 1100);
+      document.documentElement.dataset.device = mobile ? 'mobile' : 'desktop';
+      document.documentElement.dataset.mobileOs = /iPhone|iPad|iPod/i.test(ua)
+        ? 'ios'
+        : /Android/i.test(ua) ? 'android' : 'other';
+      var setViewportUnit = function () {
+        var h = (window.visualViewport && window.visualViewport.height) || window.innerHeight;
+        document.documentElement.style.setProperty('--vvh', h + 'px');
+      };
+      setViewportUnit();
+      window.addEventListener('resize', setViewportUnit);
+      if (window.visualViewport) window.visualViewport.addEventListener('resize', setViewportUnit);
+    })();
+  </script>
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>

@@ -2210,9 +2210,19 @@ html[data-theme="daylight"] .board-legend, html[data-theme="paper"] .board-legen
 }
 .auction-roster-player .avatar { width: 22px; height: 22px; font-size: 12px; }
 .auction-roster-player small { max-width: 64px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 8px; }
-.auction-roster-player.current { border-color: rgba(214, 180, 106, .7); }
-.auction-roster-player.me { background: rgba(214, 180, 106, .16); }
+.auction-roster-player.current { border-color: rgba(154, 116, 52, .6); }
+.auction-roster-player.me { background: rgba(214, 180, 106, .2); }
 .auction-roster-player.passed { opacity: .45; }
+.modal-card .auction-roster-label { color: #8a7c66; }
+.modal-card .auction-roster-player {
+  border-color: rgba(25, 51, 46, .14);
+  background: rgba(25, 51, 46, .05);
+  color: #52645a;
+}
+.modal-card .auction-roster-player small { color: #3c5449; font-size: 9px; }
+.modal-card .auction-roster-player.current { border-color: rgba(154, 116, 52, .55); }
+.modal-card .auction-roster-player.me { background: rgba(214, 180, 106, .2); }
+.modal-card .auction-roster-player.passed { opacity: .5; }
 .auction-bank-actions { display: flex; gap: 6px; margin-top: 7px; }
 .auction-bank-actions .btn { flex: 1; }
 .auction-log { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 5px; }
@@ -2802,6 +2812,83 @@ html[data-theme="daylight"] .board-legend, html[data-theme="paper"] .board-legen
   .side-dashboard-wrap { display: none; }
   .focus-bar { display: none; }
   .modal-card { max-height: calc(100dvh - 16px); }
+}
+/* Mobile: fit the square board into the visible viewport and reduce tile typography. */
+html[data-device="mobile"] .board {
+  width: min(calc(100vw - 12px), calc(var(--vvh, 100dvh) - 64px));
+  min-width: 0;
+}
+html[data-device="mobile"] .board-footnote { display: none; }
+html[data-device="mobile"] .tile-name {
+  display: -webkit-box;
+  white-space: normal;
+  text-overflow: clip;
+  word-break: break-all;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: clamp(3.6px, 1.08cqw, 6.2px);
+  line-height: 1.02;
+  max-height: 2.1em;
+  overflow: hidden;
+}
+html[data-device="mobile"] .tile-name.long {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+  word-break: break-all;
+}
+html[data-device="mobile"] .tile-price { display: none; }
+html[data-device="mobile"] .tile-sub { display: none; }
+html[data-device="mobile"] .topbar { gap: 4px; padding: 0 6px; overflow: hidden; }
+html[data-device="mobile"] .topbar .brand-word { display: none; }
+html[data-device="mobile"] .topbar .rate-chip,
+html[data-device="mobile"] .topbar .close-room-btn,
+html[data-device="mobile"] .topbar .help-btn,
+html[data-device="mobile"] .topbar [data-act="sound"],
+html[data-device="mobile"] .topbar .theme-trigger { display: none; }
+html[data-device="mobile"] .topbar .top-meta { display: none; }
+html[data-device="mobile"] .topbar-center { min-width: 0; overflow: hidden; }
+html[data-device="mobile"] .room-chip { max-width: 58vw; }
+html[data-device="mobile"] .topbar-right { gap: 3px; flex: none; }
+html[data-device="mobile"] .game-layout { justify-content: flex-start; }
+html[data-device="mobile"] .tile.corner .tile-name { font-size: clamp(5px, 1.25cqw, 8px); }
+html[data-device="mobile"] .tile.corner .tile-price { font-size: clamp(4px, 1cqw, 6.5px); }
+html[data-device="mobile"] .center-inner { transform: scale(.84); transform-origin: center; }
+html[data-device="mobile"] .game-screen { padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
+html[data-device="mobile"] .game-screen.focus-board { height: 100dvh; min-height: 0; overflow: hidden; }
+html[data-device="mobile"] .game-screen.focus-board .game-layout {
+  height: calc(var(--vvh, 100dvh) - 54px);
+  min-height: 0;
+  overflow: hidden;
+  align-items: center;
+}
+html[data-device="mobile"] .game-screen.focus-board .board-stage { overflow: hidden; }
+html[data-device="mobile"] .game-screen.focus-board .board {
+  width: min(calc(100vw - 8px), calc(var(--vvh, 100dvh) - 62px));
+}
+html[data-device="mobile"] .side-tabs { max-height: 52dvh; }
+html[data-device="mobile"] .modal-card { max-height: calc(var(--vvh, 100dvh) - 16px); }
+@media (orientation: landscape) and (max-height: 720px) {
+  html[data-device="mobile"] .game-layout {
+    flex-direction: row;
+    align-items: stretch;
+    gap: 6px;
+    padding: 4px 6px;
+  }
+  html[data-device="mobile"] .board-stage { flex: 1; min-width: 0; overflow: hidden; }
+  html[data-device="mobile"] .board {
+    width: min(calc(100vw - 300px), calc(var(--vvh, 100dvh) - 58px));
+  }
+  html[data-device="mobile"] .sidebar {
+    width: 286px;
+    min-width: 286px;
+    height: calc(var(--vvh, 100dvh) - 58px);
+    max-height: calc(var(--vvh, 100dvh) - 58px);
+  }
+  html[data-device="mobile"] .game-screen.focus-board .board {
+    width: min(calc(100vw - 8px), calc(var(--vvh, 100dvh) - 62px));
+  }
 }
 @media (max-width: 430px) {
   .hero h1 { font-size: 58px; }

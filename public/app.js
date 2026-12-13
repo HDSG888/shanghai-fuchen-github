@@ -933,7 +933,12 @@
       board.style.removeProperty('width');
       return;
     }
-    const base = Math.min(window.innerHeight - 58, 1100, window.innerWidth * 0.96);
+    const vh = (window.visualViewport && window.visualViewport.height) || window.innerHeight;
+    const vw = (window.visualViewport && window.visualViewport.width) || window.innerWidth;
+    const mobile = document.documentElement.dataset.device === 'mobile';
+    const base = mobile
+      ? Math.min(vh - 62, vw * 0.94)
+      : Math.min(vh - 58, 1100, vw * 0.96);
     board.style.width = `${Math.round(base * ui.boardScale)}px`;
   }
 
@@ -2358,15 +2363,15 @@
           }).join('')}
         </div>
         ${history ? `<div class="auction-log">${history}</div>` : ''}
+        <div class="auction-bank-actions">
+          <button class="btn btn-ghost btn-sm" type="button" data-act="openBank" data-mode="withdraw" ${mine.deposit > 0 ? '' : 'disabled'}>取存款</button>
+          <button class="btn btn-ghost btn-sm" type="button" data-act="openBank" data-mode="borrow" ${mine.borrowable > 0 ? '' : 'disabled'}>贷款</button>
+        </div>
         ${myBidTurn ? `
           <div class="bid-controls">
             <input id="bidAmount" type="number" min="${min}" step="${AUCTION_STEP}" value="${min}" ${mine.cash < min ? 'disabled' : ''}>
             <button class="btn btn-primary btn-sm" type="button" data-act="bid" ${mine.cash < min ? 'disabled' : ''}>出价</button>
             <button class="btn btn-ghost btn-sm" type="button" data-act="passBid" ${a.highestBidderId === ui.meId ? 'disabled' : ''}>放弃</button>
-          </div>
-          <div class="auction-bank-actions">
-            <button class="btn btn-ghost btn-sm" type="button" data-act="openBank" data-mode="withdraw" ${mine.deposit > 0 ? '' : 'disabled'}>取存款</button>
-            <button class="btn btn-ghost btn-sm" type="button" data-act="openBank" data-mode="borrow" ${mine.borrowable > 0 ? '' : 'disabled'}>贷款</button>
           </div>
           <p class="auction-wait">${mine.cash < min ? `现金不足 ${money(min)}；可以先取存款或申请贷款。` : `你当前现金 ${money(mine.cash)}；出价不可超过现金。`}</p>
         ` : `
@@ -3344,7 +3349,13 @@
         return;
       }
       ui.bankMode = requested;
-      openManualModal('bank');
+      if (auctionBank) {
+        ui.manualModal = { type: 'bank' };
+        ui.forceModal = true;
+        renderModals();
+      } else {
+        openManualModal('bank');
+      }
       sfx('click');
       return;
     }
@@ -3550,6 +3561,14 @@
     });
     document.addEventListener('keydown', handleKeydown);
     setInterval(updateTurnCountdown, 500);
+    window.addEventListener('resize', () => {
+      if (ui.state && ui.state.phase !== 'lobby') applyBoardScale();
+    });
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener('resize', () => {
+        if (ui.state && ui.state.phase !== 'lobby') applyBoardScale();
+      });
+    }
     document.addEventListener('fullscreenchange', () => {
       if (ui.state && ui.state.phase !== 'lobby') {
         renderFocusBar();
