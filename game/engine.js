@@ -201,13 +201,19 @@ function shuffle(items, rng) {
   return arr;
 }
 
-function addLog(game, type, text) {
+function addLog(game, type, text, meta) {
+  const cats = new Set();
+  if (meta && Array.isArray(meta.cats)) meta.cats.forEach((cat) => cats.add(cat));
+  if (meta && meta.cat) cats.add(meta.cat);
+  if (game.logContext) cats.add(game.logContext);
+  if (type) cats.add(type);
   game.logSeq += 1;
   game.log.push({
     id: game.logSeq,
     ts: Date.now(),
     type: type || 'info',
-    text
+    text,
+    cats: Array.from(cats)
   });
   if (game.log.length > 180) game.log.splice(0, game.log.length - 180);
 }
@@ -522,6 +528,7 @@ function drawCard(game, player, deckName) {
     deck: deckName
   };
   game.phase = 'card';
+  game.logContext = 'card';
   addLog(game, 'card', `${player.name} 抽到一张${deckName === 'chance' ? '机会' : '命运'}卡。`);
 }
 
@@ -1099,11 +1106,13 @@ function cardAckAction(game, playerId) {
   const deckName = pending.deck;
   game.pending = null;
   game.phase = 'awaitRoll';
+  game.logContext = 'card';
 
   if (card.effect.type === 'outCard') {
     player.getOutCards += 1;
     player.outCardDecks.push(deckName);
     addLog(game, 'card', `${player.name} 获得一张免费出狱卡。`);
+    game.logContext = null;
     finishAction(game);
     return;
   }
@@ -1114,6 +1123,7 @@ function cardAckAction(game, playerId) {
 
   addLog(game, 'card', `${player.name} 翻开「${card.title}」：${card.text}`);
   applyCard(game, player, card, pending.deck);
+  game.logContext = null;
   if (!game.pending && !game.auction && game.phase !== 'ended') finishAction(game);
 }
 
@@ -1203,6 +1213,8 @@ function payRentAction(game, playerId) {
   game.pending = null;
   const result = chargePlayer(game, player, pending.amount, pending.creditorId, pending.reason, { silent: true });
   if (result === 'paid') {
+    const creditor = pending.creditorId ? playerById(game, pending.creditorId) : null;
+    addLog(game, 'rent', `${player.name} 向 ${creditor ? creditor.name : '银行'} 支付租金 ${formatMoney(pending.amount)}（${pending.reason}）。`);
     finishAction(game);
     checkActive(game);
   }
@@ -1218,9 +1230,7 @@ function payDebtAction(game, playerId) {
   const creditor = pending.creditorId ? playerById(game, pending.creditorId) : null;
   if (creditor) {
     creditor.cash += pending.amount;
-    if (!String(pending.reason || '').includes('租金')) {
-      addLog(game, 'rent', `${player.name} 向 ${creditor.name} 支付 ${formatMoney(pending.amount)}（${pending.reason}）。`);
-    }
+    addLog(game, 'rent', `${player.name} 向 ${creditor.name} 支付租金 ${formatMoney(pending.amount)}（${pending.reason}）。`);
   } else {
     addLog(game, 'money', `${player.name} 支付 ${formatMoney(pending.amount)}（${pending.reason}）。`);
   }

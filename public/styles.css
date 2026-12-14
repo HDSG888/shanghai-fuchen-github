@@ -1784,6 +1784,10 @@ a { color: inherit; }
 .log-filter-grid { display: flex; flex-wrap: wrap; gap: 5px 10px; padding: 2px 8px 6px; }
 .log-filter-grid label { display: flex; align-items: center; gap: 4px; color: rgba(244, 236, 218, .78); font-size: 8px; }
 .log-filter-grid input { accent-color: #d6b46a; }
+.log-filter-section-title { margin: 8px 0 4px; color: #8a7c66; font-size: 8px; font-weight: 800; letter-spacing: .08em; }
+.log-filter-cats { display: flex; flex-wrap: wrap; gap: 4px; }
+.log-filter-cats button { padding: 4px 7px; border: 1px solid rgba(25, 51, 46, .14); border-radius: 999px; background: rgba(255, 255, 255, .32); color: #64766a; font-size: 8px; cursor: pointer; }
+.log-filter-cats button.active { border-color: rgba(154, 116, 52, .5); background: rgba(214, 180, 106, .2); color: #795b1e; }
 .log-filter-actions { display: flex; gap: 5px; padding: 0 8px 7px; }
 .log-filter-actions button { padding: 3px 6px; border: 1px solid rgba(255, 255, 255, .12); border-radius: 5px; background: rgba(255, 255, 255, .06); color: rgba(244, 236, 218, .7); font-size: 7px; }
 .log-list { display: flex; flex-direction: column; gap: 2px; }
@@ -3769,6 +3773,76 @@ html[data-device="mobile"] .game-screen.focus-board .board--large {
   .card-scene { width: min(82vw, 310px); }
   .card-overlay { gap: 16px; padding: 16px; }
 }
+
+/* Liquid-glass surfaces: a soft specular sheet over a saturated backdrop. */
+.panel,
+.modal-card,
+.lobby-card,
+.log-dashboard,
+.invite-panel {
+  backdrop-filter: blur(26px) saturate(175%);
+  -webkit-backdrop-filter: blur(26px) saturate(175%);
+}
+.panel,
+.modal-card,
+.lobby-card,
+.log-dashboard {
+  position: relative;
+  isolation: isolate;
+}
+.panel::before,
+.modal-card::before,
+.lobby-card::before,
+.log-dashboard::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  background:
+    radial-gradient(120% 74% at 12% 0%, rgba(255, 255, 255, .32), transparent 48%),
+    linear-gradient(135deg, rgba(255, 255, 255, .16), transparent 34%, rgba(255, 255, 255, .05) 76%);
+  opacity: .72;
+}
+.topbar {
+  backdrop-filter: blur(24px) saturate(165%);
+  -webkit-backdrop-filter: blur(24px) saturate(165%);
+}
+.btn-primary {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, .34), transparent 44%),
+    linear-gradient(135deg, var(--gold-2), #a97834 72%, #8a5d28);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, .48),
+    inset 0 -1px 0 rgba(0, 0, 0, .14),
+    0 8px 20px rgba(141, 98, 38, .22);
+}
+.btn-primary:hover:not(:disabled) {
+  filter: brightness(1.045) saturate(1.04);
+}
+@media (max-width: 760px) {
+  .panel,
+  .modal-card,
+  .lobby-card,
+  .log-dashboard,
+  .invite-panel {
+    backdrop-filter: blur(18px) saturate(155%);
+    -webkit-backdrop-filter: blur(18px) saturate(155%);
+  }
+  .panel::before,
+  .modal-card::before,
+  .lobby-card::before,
+  .log-dashboard::before {
+    opacity: .55;
+  }
+}
+
+/* Log filter sits on a light glass panel in every theme. */
+.log-filter { border-color: rgba(25, 51, 46, .12); background: rgba(255, 255, 255, .26); }
+.log-filter summary { color: #65776a; }
+.log-filter-grid label { color: #52645a; }
+.log-filter-actions button { border-color: rgba(25, 51, 46, .14); background: rgba(255, 255, 255, .36); color: #5f7064; }
 
 /* Ownership badge contrast, independent of theme. */
 .owner-badge {

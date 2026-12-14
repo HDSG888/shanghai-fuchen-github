@@ -19,6 +19,17 @@
   const BANK_STEP = D.BANK_STEP;
   const BANK_RESERVE_MIN = D.BANK_RESERVE_MIN;
   const BANK_RESERVE_MAX = D.BANK_RESERVE_MAX;
+  const LOG_CATEGORIES = [
+    { id: 'tax', label: '税务' },
+    { id: 'jail', label: '监狱' },
+    { id: 'card', label: '机会/命运' },
+    { id: 'bank', label: '银行' },
+    { id: 'rent', label: '租金' },
+    { id: 'trade', label: '交易' },
+    { id: 'build', label: '建造' },
+    { id: 'auction', label: '拍卖' },
+    { id: 'move', label: '移动' }
+  ];
   const BANK_RESERVE_STEP = D.BANK_RESERVE_STEP;
   const SESSION_KEY = 'shanghai_fuchen.session.v1';
   const NAME_KEY = 'shanghai_fuchen.name.v1';
@@ -65,6 +76,7 @@
     highContrast: false,
     clockOffset: 0,
     logFilter: [],
+    logFilterCats: [],
     logFilterOpen: false,
     lastPositions: null,
     motionLock: false,
@@ -1976,14 +1988,26 @@
     const g = s.game;
     const allLogs = g.log.slice(-70);
     const filterNames = s.players.filter((p) => ui.logFilter.includes(p.id)).map((p) => p.name);
-    const logs = filterNames.length
-      ? allLogs.filter((entry) => filterNames.some((name) => entry.text.includes(name)))
-      : allLogs;
+    const filterCats = ui.logFilterCats;
+    const logs = allLogs.filter((entry) => {
+      if (filterNames.length && !filterNames.some((name) => entry.text.includes(name))) return false;
+      if (filterCats.length) {
+        const cats = Array.isArray(entry.cats) ? entry.cats : [entry.type];
+        if (!filterCats.some((cat) => cats.includes(cat))) return false;
+      }
+      return true;
+    });
+    const activeCount = filterNames.length + filterCats.length;
     const filterBlock = `
       <details class="log-filter" ${ui.logFilterOpen ? 'open' : ''} data-log-filter>
-        <summary>筛选日志${filterNames.length ? ` · ${filterNames.length}` : ''}</summary>
+        <summary>筛选日志${activeCount ? ` · ${activeCount}` : ''}</summary>
+        <div class="log-filter-section-title">玩家</div>
         <div class="log-filter-grid">
           ${s.players.map((p) => `<label><input type="checkbox" data-log-player="${esc(p.id)}" ${ui.logFilter.includes(p.id) ? 'checked' : ''}>${esc(p.name)}</label>`).join('')}
+        </div>
+        <div class="log-filter-section-title">类别</div>
+        <div class="log-filter-cats">
+          ${LOG_CATEGORIES.map((cat) => `<button type="button" data-log-cat="${cat.id}" class="${filterCats.includes(cat.id) ? 'active' : ''}">${cat.label}</button>`).join('')}
         </div>
         <div class="log-filter-actions">
           <button type="button" data-act="logFilterAll">全部</button>
@@ -2021,7 +2045,7 @@
         <div><span>银行准备金</span><b>${money(g.settings.bankReserve)}</b></div>
         <div><span>机会 / 命运</span><b>${preset.chanceCount} / ${preset.fateCount}</b></div>
       </div>`;
-    if (!logs.length) return `${filterBlock}${rankingBlock}<div class="empty-note"><b>${filterNames.length ? '没有匹配日志' : '牌局尚未开始'}</b>${filterNames.length ? '换一个玩家筛选试试。' : '投掷骰子，开启你的商业版图。'}</div>${setupBlock}`;
+    if (!logs.length) return `${filterBlock}${rankingBlock}<div class="empty-note"><b>${activeCount ? '没有符合筛选的日志' : '牌局尚未开始'}</b>${activeCount ? '换一个玩家或类别试试。' : '投掷骰子，开启你的商业版图。'}</div>${setupBlock}`;
     return `${filterBlock}${rankingBlock}<div class="log-list">${logs.map((entry) => `
       <div class="log-item ${esc(entry.type)}">
         <span class="log-ico">${esc(logIcon(entry.type))}</span>
@@ -3517,13 +3541,15 @@
       return;
     }
     if (act === 'logFilterAll') {
-      ui.logFilter = ui.state.players.map((p) => p.id);
+      ui.logFilter = [];
+      ui.logFilterCats = [];
       ui.logFilterOpen = true;
       renderSidebar();
       return;
     }
     if (act === 'logFilterClear') {
       ui.logFilter = [];
+      ui.logFilterCats = [];
       ui.logFilterOpen = false;
       renderSidebar();
       return;
@@ -3974,6 +4000,16 @@
       });
     });
     document.addEventListener('click', (event) => {
+      const logCat = event.target.closest('[data-log-cat]');
+      if (logCat) {
+        const id = logCat.dataset.logCat;
+        ui.logFilterCats = ui.logFilterCats.includes(id)
+          ? ui.logFilterCats.filter((x) => x !== id)
+          : Array.from(new Set([...ui.logFilterCats, id]));
+        ui.logFilterOpen = true;
+        renderSidebar();
+        return;
+      }
       if (!ui.themeOpen) return;
       if (event.target.closest('#themePanel') || event.target.closest('[data-act="theme"]')) return;
       ui.themeOpen = false;
@@ -3986,6 +4022,16 @@
         ui.logFilter = logPlayer.checked
           ? Array.from(new Set([...ui.logFilter, id]))
           : ui.logFilter.filter((x) => x !== id);
+        ui.logFilterOpen = true;
+        renderSidebar();
+        return;
+      }
+      const logCat = event.target.closest('[data-log-cat]');
+      if (logCat) {
+        const id = logCat.dataset.logCat;
+        ui.logFilterCats = ui.logFilterCats.includes(id)
+          ? ui.logFilterCats.filter((x) => x !== id)
+          : Array.from(new Set([...ui.logFilterCats, id]));
         ui.logFilterOpen = true;
         renderSidebar();
         return;
