@@ -84,9 +84,18 @@ function nextSeat(room) {
   return -1;
 }
 
-function createRoom(hostName) {
+function clientMeta(body) {
+  const source = body && typeof body === 'object' ? body : {};
+  return {
+    device: source.device === 'mobile' ? 'mobile' : 'desktop',
+    embedded: source.embedded === true
+  };
+}
+
+function createRoom(hostName, client) {
   const code = roomCode();
   const profile = SEAT_PROFILES[0];
+  const meta = clientMeta(client);
   const host = {
     id: randomId('p'),
     token: randomToken(),
@@ -95,6 +104,8 @@ function createRoom(hostName) {
     iconId: profile.id,
     color: profile.color,
     emoji: profile.emoji,
+    device: meta.device,
+    embedded: meta.embedded,
     ready: false,
     online: false,
     joinedAt: Date.now(),
@@ -185,6 +196,8 @@ function publicLobbyPlayers(room) {
       iconId: p.iconId,
       color: p.color,
       emoji: p.emoji,
+      device: p.device || 'desktop',
+      embedded: Boolean(p.embedded),
       ready: Boolean(p.ready),
       online: Boolean(p.online),
       isHost: p.id === room.hostId
@@ -204,6 +217,8 @@ function buildPublicState(room) {
       return {
         ...p,
         online: Boolean(lobbyPlayer && lobbyPlayer.online),
+        device: lobbyPlayer ? (lobbyPlayer.device || 'desktop') : 'desktop',
+        embedded: Boolean(lobbyPlayer && lobbyPlayer.embedded),
         isHost: p.id === room.hostId
       };
     });
@@ -551,7 +566,7 @@ async function handleAction(req, res) {
 async function handleCreate(req, res) {
   const body = await readBody(req);
   if (rooms.size > 500) throw new HttpError(503, '服务器房间数量已达上限。');
-  const { room, player } = createRoom(body.name);
+  const { room, player } = createRoom(body.name, body);
   room.updatedAt = Date.now();
   json(res, 200, {
     ok: true,
@@ -572,6 +587,7 @@ async function handleJoin(req, res) {
   const seat = nextSeat(room);
   if (seat < 0) throw new HttpError(400, '房间已满。', 'FULL');
   const profile = firstFreeIcon(room);
+  const meta = clientMeta(body);
   const player = {
     id: randomId('p'),
     token: randomToken(),
@@ -580,6 +596,8 @@ async function handleJoin(req, res) {
     iconId: profile.id,
     color: profile.color,
     emoji: profile.emoji,
+    device: meta.device,
+    embedded: meta.embedded,
     ready: false,
     online: false,
     joinedAt: Date.now(),
