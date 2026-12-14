@@ -525,7 +525,8 @@ function drawCard(game, player, deckName) {
     type: 'card',
     playerId: player.id,
     card,
-    deck: deckName
+    deck: deckName,
+    revealed: false
   };
   game.phase = 'card';
   game.logContext = 'card';
@@ -1095,6 +1096,16 @@ function finishAuction(game, winnerId) {
   addLog(game, 'auction', `${winner.name} 以 ${formatMoney(price)} 竞得「${tile.name}」。`);
   finishAction(game);
   checkActive(game);
+}
+
+function cardRevealAction(game, playerId) {
+  const player = requireCurrent(game, playerId);
+  if (!game.pending || game.pending.type !== 'card') fail('现在没有需要翻开的卡牌。', 'NO_CARD');
+  if (game.pending.playerId !== playerId) fail('这张卡不属于你。', 'NOT_YOUR_CARD');
+  if (!game.pending.revealed) {
+    game.pending.revealed = true;
+    addLog(game, 'card', `${player.name} 翻开了「${game.pending.card.title}」。`);
+  }
 }
 
 function cardAckAction(game, playerId) {
@@ -1745,6 +1756,8 @@ function perform(game, playerId, action, payload, rng) {
       return bidAction(game, playerId, data);
     case 'passBid':
       return passBidAction(game, playerId);
+    case 'cardReveal':
+      return cardRevealAction(game, playerId);
     case 'cardAck':
       return cardAckAction(game, playerId);
     case 'payRent':

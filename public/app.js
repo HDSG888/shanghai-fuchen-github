@@ -1724,8 +1724,10 @@
         buttons.push('<button class="btn btn-ghost" type="button" data-act="skipUpgrade">暂不开发</button>');
       } else if (g.phase === 'card' && g.pending) {
         actionKicker = 'DRAW A CARD';
-        actionText = `你抽到了「<strong>${esc(g.pending.card.title)}</strong>」，翻开后立即生效。`;
-        const cardOpen = ui.cardRevealId === g.pending.card.id;
+        const cardOpen = Boolean(g.pending.revealed) || ui.cardRevealId === g.pending.card.id;
+        actionText = cardOpen
+          ? `你已翻开「<strong>${esc(g.pending.card.title)}</strong>」，确认后执行。`
+          : '你抽到了一张机会/命运卡，翻开看看。';
         buttons.push(`<button class="btn btn-primary" type="button" data-act="${cardOpen ? 'cardAck' : 'cardFlip'}">${cardOpen ? '收下并执行' : '翻开卡牌'}</button>`);
       } else if (g.phase === 'rent' && g.pending) {
         const rentOwner = playerById(g.pending.creditorId);
@@ -1778,7 +1780,9 @@
       } else if (g.pending && g.pending.type === 'upgrade') {
         actionText = `等待 <strong>${esc(cp ? cp.name : '玩家')}</strong> 决定是否给「${esc(BOARD[g.pending.tileIndex].name)}」加盖。`;
       } else if (g.pending && g.pending.type === 'card') {
-        actionText = `等待 <strong>${esc(cp ? cp.name : '玩家')}</strong> 翻开卡牌。`;
+        actionText = g.pending.revealed
+          ? `等待 <strong>${esc(cp ? cp.name : '玩家')}</strong> 执行「${esc(g.pending.card.title)}」。`
+          : `等待 <strong>${esc(cp ? cp.name : '玩家')}</strong> 翻开卡牌。`;
       } else if (g.pending && g.pending.type === 'rent') {
         const owner = playerById(g.pending.creditorId);
         actionText = `等待 <strong>${esc(cp ? cp.name : '玩家')}</strong> 向 ${esc(owner ? owner.name : '房东')} 支付租金 ${money(g.pending.amount)}。`;
@@ -2276,7 +2280,7 @@
       return { type: 'gameover', key: `gameover:${g.winnerId}:${g.endReason}:${g.bankWon ? 'bank' : 'player'}` };
     }
     if (g.pending && g.pending.type === 'card') {
-      return { type: 'card', key: `card:${g.pending.card.id}:${g.pending.playerId}` };
+      return { type: 'card', key: `card:${g.pending.card.id}:${g.pending.playerId}:${g.pending.revealed ? '1' : '0'}` };
     }
     if (g.pending && g.pending.type === 'rent' && g.pending.playerId === ui.meId) {
       return { type: 'rent', key: `rent:${g.pending.tileIndex}:${g.pending.playerId}:${g.pending.amount}` };
@@ -2319,6 +2323,15 @@
     const decision = decisionForState();
     if (decision && !(ui.manualModal && ['bank', 'player', 'due'].includes(ui.manualModal.type))) {
       if (ui.manualModal) ui.manualModal = null;
+      if (
+        decision.type === 'card' &&
+        ui.state.game.pending &&
+        ui.cardRevealId === ui.state.game.pending.card.id &&
+        root.firstElementChild &&
+        !ui.forceModal
+      ) {
+        return;
+      }
       const sig = `${decision.key}:${ui.state.serverTime || ''}`;
       // 拍卖每次状态更新都需要刷新；其他决策只在关键值变化时刷新。
       const stableSig = decision.key;
@@ -2588,12 +2601,12 @@
     const localizedCard = window.DSH_I18N ? window.DSH_I18N.card(card.id) : null;
     const cardTitle = localizedCard ? localizedCard.title : card.title;
     const cardText = localizedCard ? localizedCard.text : card.text;
-    const revealed = ui.cardRevealId === card.id;
+    const revealed = Boolean(pending.revealed) || ui.cardRevealId === card.id;
     const foot = isMine
       ? (revealed
         ? '<button class="btn btn-primary card-action" type="button" data-act="cardAck">收下并执行</button>'
         : '<button class="btn btn-primary card-action" type="button" data-act="cardFlip">翻开卡牌</button>')
-      : '<button class="btn btn-ghost card-action" type="button" disabled>等待对方翻开</button>';
+      : `<button class="btn btn-ghost card-action" type="button" disabled>${revealed ? '等待对方执行' : '等待对方翻开'}</button>`;
     return `
       <div class="card-overlay ${chance ? 'chance' : 'fate'}" role="dialog" aria-modal="true" aria-label="${chance ? '机会卡' : '命运卡'}">
         <div class="card-scene">
@@ -3759,6 +3772,7 @@
       const card = $('.single-card');
       if (card) card.classList.add('revealed');
       sfx('card');
+      sendAction('game.cardReveal');
       setTimeout(() => {
         const foot = $('.card-overlay-foot [data-act="cardFlip"]');
         if (foot) {
@@ -3770,7 +3784,9 @@
           center.dataset.act = 'cardAck';
           center.textContent = '收下并执行';
         }
-      }, 720);
+        const actionCopy = $('.center-action .action-text');
+        if (actionCopy) actionCopy.textContent = `你已翻开「${pending.card.title}」，确认后执行。`;
+      }, 820);
       return;
     }
     if (act === 'cardAck') {
@@ -4157,6 +4173,7 @@
 
   init();
 })();
+
 
 
 

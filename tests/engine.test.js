@@ -666,6 +666,21 @@ test('机会卡移动到起点并领取奖金', () => {
   assert.equal(game.phase, 'awaitEnd');
 });
 
+test('卡牌翻开状态由服务端共享，翻开前不产生效果', () => {
+  const game = makeGame(2);
+  const card = D.CHANCE_CARDS.find((item) => item.id === 'c05');
+  game.chanceDeck.unshift({ ...card });
+  perform(game, 'a', 'roll', {}, [3, 4]);
+  assert.equal(game.pending.type, 'card');
+  assert.equal(game.pending.revealed, false);
+  assert.equal(player(game, 'a').getOutCards, 0);
+  perform(game, 'a', 'cardReveal');
+  assert.equal(game.pending.revealed, true);
+  assert.equal(player(game, 'a').getOutCards, 0);
+  perform(game, 'a', 'cardAck');
+  assert.equal(player(game, 'a').getOutCards, 1);
+});
+
 test('机会卡免费出狱卡进入手牌', () => {
   const game = makeGame(2);
   const card = D.CHANCE_CARDS.find((c) => c.id === 'c05');
