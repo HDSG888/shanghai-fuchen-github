@@ -1,4 +1,4 @@
-﻿/* Lightweight client-side UI localization.
+/* Lightweight client-side UI localization.
    City names, player names, room codes, server logs and errors intentionally stay Chinese. */
 (function () {
   'use strict';
@@ -430,7 +430,7 @@
     '建筑等级': 'Building levels',
     '抵押中': 'Mortgaged',
     '确认切换': 'Confirm switch',
-    '切换语言': 'Switch language'
+    '切换语言': 'Switch language',
   };
 
   const RU = {
@@ -959,7 +959,7 @@
     f21: { title: 'Приглашение друга', text: 'Старый друг зовёт на Бесплатную парковку.' },
     f22: { title: 'Зарубежный перевод', text: 'Зарубежный клиент прислал ¥3,200.' },
     f23: { title: 'Судебный иск', text: 'Вы проиграли спор; оплатите ¥2,200.' },
-    f24: { title: 'Компенсация за снос', text: 'Старый дом снесли; получите ¥4,500.' }
+    f24: { title: 'Компенсация за снос', text: 'Старый дом снесли; получите ¥4,500.' },
   };
 
   // Optional stress marks for common Russian UI words. More words can be added over time.
@@ -1222,6 +1222,130 @@
     return String(text).replace(/\u0301/g, '');
   }
 
+  Object.assign(EN, {
+    "玩家同局": "Players per table",
+    "最大格数": "Max tiles",
+    "语言支持": "Languages",
+    "无需账号": "No account",
+    "落地建造 / 均衡建造": "Landing / balanced build",
+    "局域网牌桌 · 即开即玩": "LAN table · ready to play",
+    "反馈": "Feedback",
+    "有想法，直接说。": "Tell us what you think.",
+    "遇到问题、想改规则，或只是想聊聊，都可以发邮件。": "Found a bug, want to change a rule, or just want to talk? Send an email.",
+    "复制邮箱": "Copy email",
+    "界面主题": "Interface theme",
+    "只改变你的屏幕，不影响其他玩家": "Changes your screen only; other players are unaffected",
+    "关闭主题面板": "Close theme panel",
+    "高对比模式：开": "High contrast: on",
+    "高对比模式：关": "High contrast: off",
+    "主题保存在本机浏览器中，刷新后仍然保留。当前玩家：": "Themes are saved in this browser and persist after refresh. Current player: ",
+    "未入座": "Not seated",
+    "不可建造": "Not buildable",
+    "知道了": "Got it",
+    "空地": "Vacant",
+    "车站按持有数量收租；公用事业按骰子点数与持有数量收租。": "Stations collect by the number you own; utilities collect by dice value and the number you own.",
+    "雾白石墨": "Mist Graphite",
+    "冷雾白 · 石墨棋框 · 苹果浅色": "Cool mist · graphite frame · light",
+    "午夜蓝金": "Midnight Gold",
+    "深海蓝 · 烟熏玻璃 · 香槟金": "Deep sea · smoked glass · champagne gold",
+    "暖沙石墨": "Warm Sand",
+    "炭黑 · 暖沙玻璃 · 铜金": "Charcoal · warm sand glass · copper gold",
+    "东方纸本": "Eastern Paper",
+    "宣纸米白 · 墨黑 · 朱砂": "Rice paper · ink · cinnabar",
+    "松烟墨金": "Pine Noir",
+    "松黑 · 墨绿玻璃 · 鎏金": "Pine black · green glass · gilded",
+    "邮箱已复制。": "Email copied.",
+    "城市地契卡片": "City deed cards",
+    "城市地契": "City deed",
+  });
+  Object.assign(RU, {
+    "玩家同局": "Игроков за столом",
+    "最大格数": "Макс. клеток",
+    "语言支持": "Языки",
+    "无需账号": "Без аккаунта",
+    "落地建造 / 均衡建造": "Стройка по остановке / равномерная",
+    "局域网牌桌 · 即开即玩": "Стол в локальной сети · сразу к игре",
+    "反馈": "Обратная связь",
+    "有想法，直接说。": "Есть идея? Напишите.",
+    "遇到问题、想改规则，或只是想聊聊，都可以发邮件。": "Нашли проблему, хотите изменить правило или просто поговорить? Напишите.",
+    "复制邮箱": "Копировать адрес",
+    "界面主题": "Тема интерфейса",
+    "只改变你的屏幕，不影响其他玩家": "Меняет только ваш экран; на других игроков не влияет",
+    "关闭主题面板": "Закрыть панель темы",
+    "高对比模式：开": "Высокий контраст: вкл.",
+    "高对比模式：关": "Высокий контраст: выкл.",
+    "主题保存在本机浏览器中，刷新后仍然保留。当前玩家：": "Тема хранится в этом браузере и сохраняется после обновления. Текущий игрок: ",
+    "未入座": "Не за столом",
+    "不可建造": "Не строится",
+    "知道了": "Понятно",
+    "空地": "Пустой участок",
+    "车站按持有数量收租；公用事业按骰子点数与持有数量收租。": "Вокзалы приносят аренду по числу своих; коммунальные — по кубикам и числу своих.",
+    "雾白石墨": "Туманный графит",
+    "冷雾白 · 石墨棋框 · 苹果浅色": "Холодный туман · графитовая рамка · светлая тема",
+    "午夜蓝金": "Полночный синий",
+    "深海蓝 · 烟熏玻璃 · 香槟金": "Глубокий синий · дымчатое стекло · шампанское золото",
+    "暖沙石墨": "Тёплый песок",
+    "炭黑 · 暖沙玻璃 · 铜金": "Уголь · тёплое стекло · медь",
+    "东方纸本": "Восточная бумага",
+    "宣纸米白 · 墨黑 · 朱砂": "Рисовая бумага · тушь · киноварь",
+    "松烟墨金": "Сосновая тушь",
+    "松黑 · 墨绿玻璃 · 鎏金": "Сосновый чёрный · зелёное стекло · золото",
+    "邮箱已复制。": "Адрес скопирован.",
+    "城市地契卡片": "Карточки городских участков",
+    "城市地契": "Городской документ",
+  });
+
+  Object.assign(EN, {
+    "建造规则": "Build rule",
+    "落地建造为推荐规则": "Landing build is recommended",
+    "落地建造（推荐）": "Landing build (recommended)",
+    "均衡建造": "Balanced build",
+    "落地建造：踩中自己的可升级地产可升 1–2 级；本回合没踩中时，回合末可手动升任意一处 1 级；不要求同组均衡。": "Landing build: landing on your upgradable property raises it 1–2 levels; if you did not land on one, you may manually raise one property by 1 level at the end of the turn. No group-even requirement.",
+    "你抽到了一张机会/命运卡，翻开看看。": "You drew a Chance/Fate card. Reveal it.",
+    "选择地产升级": "Choose a property to upgrade",
+    "本回合没有触发落地升级，可以手动任选一处地产升 1 级。": "No landing upgrade this turn. You may manually raise one property by 1 level.",
+    "本回合已经触发落地升级，不能在其他地产手动升级。": "A landing upgrade was already triggered this turn; you cannot manually upgrade another property.",
+    "本回合已经手动升级过一次。": "You already upgraded once this turn.",
+    "落地建造规则下，完成本回合移动后才能手动升级。": "Under the landing build rule, manual upgrades unlock after movement.",
+    "这块地还有建筑，请先出售建筑再抵押。": "Sell the buildings on this property before mortgaging it.",
+    "这块地正在交易邀请中，暂时不能抵押。": "This property is in a pending trade and cannot be mortgaged.",
+    "当前阶段不能抵押；只能在正常行动或债务处理时操作。": "Mortgage is unavailable now; use it during a normal action or debt settlement.",
+    "等待对方翻开": "Waiting for the other player to reveal",
+    "银行债务": "Bank debt",
+    "你的银行债务": "Your bank debt",
+    "交易": "Trade",
+    "城市地契": "City deed",
+    "交易后资产变化 / 银行审查": "Asset change / bank review",
+    "银行审查：通过": "Bank review: approved",
+    "银行审查：拒绝 · 有债务时不能净转出": "Bank review: rejected · no net outflow with debt",
+    "银行审查：拒绝 · 低于 60% 对价": "Bank review: rejected · below 60% value",
+  });
+  Object.assign(RU, {
+    "建造规则": "Правило стройки",
+    "落地建造为推荐规则": "Стройка по остановке рекомендуется",
+    "落地建造（推荐）": "Стройка по остановке (рекомендуется)",
+    "均衡建造": "Равномерная стройка",
+    "落地建造：踩中自己的可升级地产可升 1–2 级；本回合没踩中时，回合末可手动升任意一处 1 级；不要求同组均衡。": "Стройка по остановке: остановка на своём улучшаемом объекте поднимает его на 1–2 уровня; если остановки не было, в конце хода можно вручную поднять один объект на 1 уровень. Равномерность не требуется.",
+    "你抽到了一张机会/命运卡，翻开看看。": "Вы вытянули карту Шанса/Судьбы. Откройте её.",
+    "选择地产升级": "Выберите объект для улучшения",
+    "本回合没有触发落地升级，可以手动任选一处地产升 1 级。": "В этом ходу не было стройки по остановке. Можно вручную поднять один объект на 1 уровень.",
+    "本回合已经触发落地升级，不能在其他地产手动升级。": "В этом ходу уже была стройка по остановке; вручную улучшать другой объект нельзя.",
+    "本回合已经手动升级过一次。": "В этом ходу вы уже улучшали вручную.",
+    "落地建造规则下，完成本回合移动后才能手动升级。": "По правилу стройки по остановке ручное улучшение доступно после движения.",
+    "这块地还有建筑，请先出售建筑再抵押。": "Сначала продайте постройки на этом объекте, затем закладывайте.",
+    "这块地正在交易邀请中，暂时不能抵押。": "Объект участвует в ожидающей сделке; залог временно недоступен.",
+    "当前阶段不能抵押；只能在正常行动或债务处理时操作。": "Сейчас залог недоступен; используйте обычный ход или стадию долга.",
+    "等待对方翻开": "Ожидание открытия карты другим игроком",
+    "银行债务": "Банковский долг",
+    "你的银行债务": "Ваш банковский долг",
+    "交易": "Сделка",
+    "城市地契": "Городской документ",
+    "交易后资产变化 / 银行审查": "Изменение активов / проверка банка",
+    "银行审查：通过": "Проверка банка: одобрено",
+    "银行审查：拒绝 · 有债务时不能净转出": "Проверка банка: отказ · нельзя выводить активы с долгом",
+    "银行审查：拒绝 · 低于 60% 对价": "Проверка банка: отказ · ниже 60% стоимости",
+  });
+
   function addStress(text) {
     return String(text).replace(/[А-Яа-яЁё]+/g, (word) => {
       const low = word.toLowerCase();
@@ -1302,6 +1426,24 @@
     if (m) return lang === 'en' ? `Bank auction · reserve ${m[1]} · minimum increment ${m[2]}` : `Аукцион банка · резерв ${m[1]} · шаг ${m[2]}`;
     m = text.match(/^最低下一口\s*(.+)$/);
     if (m) return lang === 'en' ? `Next minimum ${m[1]}` : `Следующая минимальная ${m[1]}`;
+    m = text.match(/^机会\s*(\d+)\s*\/\s*命运\s*(\d+)$/);
+    if (m) return lang === 'en' ? `Chance ${m[1]} / Fate ${m[2]}` : `Шанс ${m[1]} / Судьба ${m[2]}`;
+    m = text.match(/^给出\s*(.+?)\s*·\s*收到\s*(.+)$/);
+    if (m) return lang === 'en' ? `Gives ${m[1]} · receives ${m[2]}` : `Отдаёт ${m[1]} · получает ${m[2]}`;
+    m = text.match(/^你已翻开「(.+)」，确认后执行。$/);
+    if (m) return lang === 'en' ? `You revealed “${m[1]}”. Confirm to resolve.` : `Вы открыли «${m[1]}». Подтвердите выполнение.`;
+    m = text.match(/^升 1 级\s*(.+)$/);
+    if (m) return lang === 'en' ? `Raise 1 level ${m[1]}` : `Поднять на 1 уровень ${m[1]}`;
+    m = text.match(/^升 2 级\s*(.+)$/);
+    if (m) return lang === 'en' ? `Raise 2 levels ${m[1]}` : `Поднять на 2 уровня ${m[1]}`;
+    m = text.match(/^(.+?)\s*的银行债务$/);
+    if (m) return lang === 'en' ? `${m[1]} bank debt` : `Банковский долг: ${m[1]}`;
+    m = text.match(/^信用额度为净资产的 50%，保底 ¥60,000；同时受银行准备金 10% 与最高 (.+?) 限制。阶梯利率 2% \/ 3% \/ 4.5%，利息在回合结束时从现金\/存款扣，不足记欠息并按 5% 单利计罚。有贷款或欠息时仍可交易，但不能通过交易净转出资产。$/);
+    if (m) return lang === 'en'
+      ? `Credit is 50% of net worth, at least ¥60,000, capped by 10% of the bank reserve and ${m[1]}. Rates: 2% / 3% / 4.5%; interest is settled at turn end from cash/savings; shortfalls become arrears with a 5% simple penalty. Trades remain possible with a loan or arrears, but you cannot net-transfer assets out.`
+      : `Кредит — 50% капитала, минимум ¥60,000, но не более 10% резерва банка и ${m[1]}. Ставки: 2% / 3% / 4,5%; проценты списываются в конце хода с наличных/вклада; недостаток становится задолженностью с 5% простых. С кредитом или задолженностью торговать можно, но нельзя выводить активы с чистым убытком.`;
+    m = text.match(/^集齐「(.+)」同组地产且全部未抵押时，空地租金翻倍。$/);
+    if (m) return lang === 'en' ? `Complete the “${m[1]}” group with no mortgages to double vacant-land rent.` : `Соберите группу «${m[1]}» без залогов, чтобы удвоить аренду пустого участка.`;
     m = text.match(/^现金不足\s*(.+?)；可以先取存款或申请贷款。$/);
     if (m) return lang === 'en' ? `Not enough cash (${m[1]}); withdraw savings or apply for a loan first.` : `Недостаточно наличных (${m[1]}); сначала снимите вклад или возьмите кредит.`;
     m = text.match(/^你当前现金\s*(.+?)，出价不可超过现金。$/);

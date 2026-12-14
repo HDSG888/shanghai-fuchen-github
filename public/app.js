@@ -404,7 +404,7 @@
           </button>`).join('')}
       </div>
       <button class="contrast-toggle ${ui.highContrast ? 'on' : ''}" type="button" data-act="contrast">高对比模式：${ui.highContrast ? '开' : '关'}</button>
-      <p class="theme-panel-note">主题保存在本机浏览器中，刷新后仍然保留。当前玩家：${esc(me() ? me().name : '未入座')}</p>`;
+      <p class="theme-panel-note">主题保存在本机浏览器中，刷新后仍然保留。当前玩家：<b>${esc(me() ? me().name : '未入座')}</b></p>`;
   }
 
   function showScreen(name) {
@@ -2412,6 +2412,7 @@
     ui.modalSig = sig;
     ui.forceModal = false;
     root.innerHTML = modalFor(manual.type, manual.payload);
+    if (root.querySelector('#tradeReview')) requestAnimationFrame(updateTradeReview);
   }
 
   function manualSignature(manual) {
@@ -3106,6 +3107,55 @@
     });
   }
 
+  function tradeReviewValue(indices, cash) {
+    const g = ui.state.game;
+    return indices.reduce((sum, index) => {
+      const tile = BOARD[index];
+      const prop = g.properties[index];
+      if (!tile || !prop) return sum;
+      return sum + (prop.mortgaged ? D.getMortgageValue(tile) : tile.price + (prop.level || 0) * D.getBuildCost(tile));
+    }, Math.max(0, Number(cash) || 0));
+  }
+
+  function updateTradeReview() {
+    const box = $('#tradeReview');
+    if (!box || !ui.state || !ui.state.game) return;
+    const g = ui.state.game;
+    const meP = me();
+    const targetP = playerById(ui.tradeTargetId);
+    if (!meP || !targetP) return;
+    const selected = (name) => $$(`input[name="${name}"]:checked`, box.closest('.modal-card')).map((el) => Number(el.value));
+    const giveProps = selected('giveProps');
+    const wantProps = selected('wantProps');
+    const giveCash = Number(($('#tradeGiveCash') || {}).value || 0);
+    const wantCash = Number(($('#tradeWantCash') || {}).value || 0);
+    const mineOut = tradeReviewValue(giveProps, giveCash);
+    const mineIn = tradeReviewValue(wantProps, wantCash);
+    const theirOut = mineIn;
+    const theirIn = mineOut;
+    const mineDebt = playerBankDebt(meP);
+    const theirDebt = playerBankDebt(targetP);
+    const mineBlocked = (mineDebt > 0 && mineOut > mineIn) || (mineOut > 0 && mineIn < mineOut * 0.6);
+    const theirBlocked = (theirDebt > 0 && theirOut > theirIn) || (theirOut > 0 && theirIn < theirOut * 0.6);
+    const reason = (blocked, debt, out, income) => {
+      if (debt > 0 && out > income) return '银行审查：拒绝 · 有债务时不能净转出';
+      if (out > 0 && income < out * 0.6) return '银行审查：拒绝 · 低于 60% 对价';
+      return '银行审查：通过';
+    };
+    const row = (name, debt, out, income, blocked) => `
+      <div class="trade-review-row ${blocked ? 'blocked' : ''}">
+        <span>${esc(name)}</span>
+        <span>给出 ${money(out)} · 收到 ${money(income)}</span>
+        <b class="${income >= out ? 'up' : 'down'}">${income >= out ? '+' : ''}${money(income - out)}</b>
+        <em>${reason(blocked, debt, out, income)}</em>
+      </div>`;
+    box.innerHTML = `<div class="trade-review-head">交易后资产变化 / 银行审查</div>
+      ${row('你', mineDebt, mineOut, mineIn, mineBlocked)}
+      ${row(targetP.name, theirDebt, theirOut, theirIn, theirBlocked)}`;
+    const send = $('[data-act="tradeSend"]', box.closest('.modal-card'));
+    if (send) send.disabled = mineBlocked || theirBlocked || (!giveProps.length && !wantProps.length && !giveCash && !wantCash);
+  }
+
   function tradeCreateModal() {
     const s = ui.state;
     const g = s.game;
@@ -3174,6 +3224,7 @@
             <textarea id="tradeMessage" maxlength="80" placeholder="例如：这条街对你没用，换点现金如何？"></textarea>
           </div>
         </div>
+        <div id="tradeReview" class="trade-review"></div>
         <p class="trade-note">带建筑的地产可以连同建筑一起交易；抵押中的地产会连同抵押状态一起交割。银行监管：收到资产不得低于给出资产的 <b>60%</b>；有贷款或欠息的一方不能净转出资产，必须等价或净转入。</p>
       `,
       foot: `
@@ -3517,12 +3568,13 @@
     if (!tile) return;
     const group = tile.group ? D.GROUPS[tile.group] : null;
     const rents = Array.isArray(tile.rent) ? tile.rent : null;
+    const typeLabel = tile.type === 'property' ? '城市地产' : tile.type === 'station' ? '车站' : '公用事业';
     const root = $('#modalRoot');
     if (!root) return;
     root.innerHTML = modalShell({
-      eyebrow: 'LANDING · CITY DEED',
+      eyebrow: '城市地契',
       title: tile.name,
-      sub: `${group ? group.name + ' · ' : ''}${tile.type === 'property' ? '城市地产' : tile.type === 'station' ? '车站' : '公用事业'}`,
+      sub: `${group ? group.name + ' · ' : ''}<span>${typeLabel}</span>`,
       dismissible: true,
       body: `
         <div class="landing-deed-preview" style="--deed-color:${tile.color || group?.color || '#8a5a3b'}">
@@ -4199,7 +4251,14 @@
       ui.themeOpen = false;
       renderThemePanel();
     });
+    document.addEventListener('input', (event) => {
+      if (event.target.closest('.modal-card') && $('#tradeReview')) updateTradeReview();
+    });
     document.addEventListener('change', (event) => {
+      if (event.target.closest('.modal-card') && $('#tradeReview')) {
+        updateTradeReview();
+        return;
+      }
       const logPlayer = event.target.closest('[data-log-player]');
       if (logPlayer) {
         const id = logPlayer.dataset.logPlayer;
