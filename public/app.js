@@ -1,4 +1,4 @@
-'use strict';
+﻿'use strict';
 
 (function () {
   const D = window.MG_DATA;
@@ -2705,12 +2705,10 @@
             <button class="btn btn-ghost btn-sm" type="button" disabled>已抵押</button>
           </div>`;
       }
-      let canMortgage = true;
-      if (tile.type === 'property') {
-        const ownedGroupLevels = BOARD
-          .filter((t) => t.group === tile.group && g.properties[t.i].ownerId === ui.meId)
-          .map((t) => g.properties[t.i].level);
-        canMortgage = !ownedGroupLevels.some((lv) => lv > 0);
+      let canMortgage = prop.level === 0;
+      if (g.trade) {
+        const inTrade = [...(g.trade.giveProps || []), ...(g.trade.wantProps || [])];
+        if (inTrade.includes(tile.i)) canMortgage = false;
       }
       return `
         <div class="asset-sell-row">
@@ -2956,10 +2954,12 @@
             actions += `<button class="btn btn-ghost btn-sm" type="button" data-act="sellHouse" data-index="${tile.i}" ${canSell ? '' : 'disabled'}>出售一级 +${money(refund)}</button>`;
           }
           if (!prop.mortgaged) {
-            const groupHouses = ownedGroup.some((t) => g.properties[t.i].level > 0);
-            const canMortgageHere = ['awaitRoll', 'awaitEnd', 'debt'].includes(g.phase) && !g.auction;
-            actions += `<button class="btn btn-ghost btn-sm" type="button" data-act="mortgage" data-index="${tile.i}" ${groupHouses || !canMortgageHere ? 'disabled' : ''}>抵押 +${money(D.getMortgageValue(tile))}</button>`;
-            if (groupHouses) actions += '<p class="modal-note" style="width:100%;margin-top:3px">你名下同组还有建筑，请先出售全部建筑再抵押。</p>';
+            const inTrade = Boolean(g.trade) && [...(g.trade.giveProps || []), ...(g.trade.wantProps || [])].includes(tile.i);
+            const canMortgageHere = ['awaitRoll', 'awaitEnd', 'debt'].includes(g.phase) && !g.auction && !inTrade;
+            const canMortgageThis = prop.level === 0 && canMortgageHere;
+            actions += `<button class="btn btn-ghost btn-sm" type="button" data-act="mortgage" data-index="${tile.i}" ${canMortgageThis ? '' : 'disabled'}>抵押 +${money(D.getMortgageValue(tile))}</button>`;
+            if (prop.level > 0) actions += '<p class="modal-note" style="width:100%;margin-top:3px">这块地还有建筑，请先出售建筑再抵押。</p>';
+            else if (inTrade) actions += '<p class="modal-note" style="width:100%;margin-top:3px">这块地正在交易邀请中，暂时不能抵押。</p>';
             else if (!canMortgageHere) actions += '<p class="modal-note" style="width:100%;margin-top:3px">当前阶段不能抵押；只能在正常行动或债务处理时操作。</p>';
           }
           if (!canBuild && prop.level < 4) {
@@ -3321,8 +3321,8 @@
           <section class="help-section"><h4><i>02</i> Property & rent</h4>
             <p>Land on an unowned property to buy it, or decline to trigger a public auction. Build by landing on your own property again or from its deed. The four levels are Cabin → House → Villa → Manor.</p>
             <p>The host chooses the build rule before the game. <b>Landing build (recommended):</b> landing on your upgradable property lets you raise it by 1–2 levels; if no landing upgrade was triggered this turn, you may manually raise any one property by 1 level at the end of the turn, with no group-even requirement. <b>Balanced build:</b> manual building is allowed, but a group must be built from its lowest level. A complete, unmortgaged color group doubles vacant-land rent.</p>
-            <ul><li>Rent rises with every building level.</li><li>Mortgage for 50% of land value; redeem for 10% interest; mortgaged property collects no rent and cannot be built on.</li><li>Selling a building refunds half its cost; you cannot mortgage while any property of that group owned by you has buildings.</li></ul>
-            <p><b>Why mortgage is sometimes unavailable:</b> it must be your property, station or utility; it must not already be mortgaged; none of your properties in the same color group may have buildings; and you must be in a normal action phase or debt settlement. Auctions, purchases, cards and pending rent block it. Buildings owned by another player in the same group do not block your mortgage.</p>
+            <ul><li>Rent rises with every building level.</li><li>Mortgage for 50% of land value; redeem for 10% interest; mortgaged property collects no rent and cannot be built on.</li><li>Selling a building refunds half its cost; the mortgaged property itself must have no buildings.</li></ul>
+            <p><b>Why mortgage is sometimes unavailable:</b> it must be your property, station or utility; it must not already be mortgaged; the mortgaged property itself must have no buildings; and you must be in a normal action phase or debt settlement. Auctions, purchases, cards and pending rent block it. A property in a pending trade also cannot be mortgaged. Buildings on other properties in the same group do not block it.</p>
           </section>
           <section class="help-section"><h4><i>03</i> Auction & trade</h4>
             <p>After a declined purchase, all active players bid in turn. The reserve is <b>50% of land price</b> (rounded up to ¥100), with a minimum increment of ¥100. You may withdraw savings or take a normal-rate bank loan during bidding. If the reserve is not met, the property stays with the bank.</p>
@@ -3362,8 +3362,8 @@
           <section class="help-section"><h4><i>02</i> Недвижимость и аренда</h4>
             <p>Остановитесь на свободном объекте, чтобы купить его, или откажитесь — тогда начнётся аукцион. Стройте, снова попадая на свою недвижимость, или через документ. Уровни: хижина → дом → вилла → поместье.</p>
             <p>Правило стройки выбирает хозяин. <b>Стройка по остановке (рекомендуется):</b> на своей улучшаемой недвижимости можно поднять 1–2 уровня; если за ход такая остановка не сработала, в конце хода можно вручную поднять один объект на 1 уровень без требования равномерности. <b>Равномерная стройка:</b> ручная стройка разрешена, но группа строится с низшего уровня. Полная группа без залога удваивает аренду пустой земли.</p>
-            <ul><li>Аренда растёт с каждым уровнем.</li><li>Залог даёт 50% стоимости земли; выкуп — с 10% процентом; заложенный объект не приносит аренду и не застраивается.</li><li>Продажа постройки возвращает половину стоимости; нельзя заложить объект, если у вас есть постройки в этой цветовой группе.</li></ul>
-            <p><b>Почему залог иногда недоступен:</b> объект должен принадлежать вам, не быть заложенным, ни один ваш объект этой группы не должен иметь построек, и должен идти обычный ход или стадия долга. Аукцион, покупка, карта и ожидание аренды блокируют залог. Постройки другого игрока в этой группе не мешают вам.</p>
+            <ul><li>Аренда растёт с каждым уровнем.</li><li>Залог даёт 50% стоимости земли; выкуп — с 10% процентом; заложенный объект не приносит аренду и не застраивается.</li><li>Продажа постройки возвращает половину стоимости; у закладываемого объекта не должно быть построек.</li></ul>
+            <p><b>Почему залог иногда недоступен:</b> объект должен принадлежать вам, не быть заложенным, у него самого не должно быть построек, и должен идти обычный ход или стадия долга. Аукцион, покупка, карта и ожидание аренды блокируют залог. Объект в ожидающей сделке тоже нельзя заложить. Постройки на других объектах группы не мешают.</p>
           </section>
           <section class="help-section"><h4><i>03</i> Аукцион и сделки</h4>
             <p>После отказа все активные игроки торгуются по очереди. Резерв — <b>50% цены земли</b> (с округлением вверх до ¥100), шаг — ¥100. Во время торгов можно снять вклад или взять обычный кредит. Если резерв не достигнут, объект остаётся у банка.</p>
@@ -3416,9 +3416,9 @@
             <ul>
               <li>租金随建筑等级提升，庄园的租金最高。</li>
               <li>抵押得地价 50% 现金，赎回支付 10% 利息；抵押期间不收租、不能加盖。</li>
-              <li>出售建筑返还一半建造费；你名下同组还有建筑时不能抵押。</li>
+              <li>出售建筑返还一半建造费；被抵押的这块地本身不能有建筑。</li>
             </ul>
-            <p><b>为什么有时不能抵押：</b>只有自己的地产/车站/公用事业、尚未抵押、且你名下同组没有建筑时才能抵押；只能在正常行动阶段或债务处理阶段操作，拍卖、购买、卡牌、租金等待处理时不能抵押。别人同组的建筑不会阻止你抵押。</p>
+            <p><b>为什么有时不能抵押：</b>只有自己的地产/车站/公用事业、尚未抵押、且这块地本身没有建筑时才能抵押；只能在正常行动阶段或债务处理阶段操作，拍卖、购买、卡牌、租金等待处理时不能抵押。正在交易邀请中的地产也不能抵押。同组其他地产有没有建筑不影响。</p>
           </section>
           <section class="help-section">
             <h4><i>03</i> 拍卖与交易</h4>
@@ -4238,6 +4238,7 @@
 
   init();
 })();
+
 
 
 

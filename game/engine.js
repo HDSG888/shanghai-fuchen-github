@@ -1506,11 +1506,12 @@ function mortgageAction(game, playerId, index) {
   const prop = game.properties[index];
   if (!prop || prop.ownerId !== playerId) fail('这不是你的地产。', 'NOT_OWNER');
   if (prop.mortgaged) fail('该地产已经抵押。', 'ALREADY_MORTGAGED');
-  if (tile.type === 'property') {
-    const ownedGroupLevels = getGroupTiles(tile.group, game.board)
-      .filter((t) => game.properties[t.i].ownerId === playerId)
-      .map((t) => game.properties[t.i].level);
-    if (ownedGroupLevels.some((level) => level > 0)) fail('请先出售你名下该组的所有建筑，再抵押地产。', 'HAS_BUILDINGS');
+  if (tile.type === 'property' && prop.level > 0) {
+    fail('请先出售这块地的建筑，再抵押地产。', 'HAS_BUILDINGS');
+  }
+  if (game.trade) {
+    const inTrade = [...(game.trade.giveProps || []), ...(game.trade.wantProps || [])];
+    if (inTrade.includes(index)) fail('这块地正在交易邀请中，暂时不能抵押。', 'TRADE_ACTIVE');
   }
   const value = getMortgageValue(tile);
   prop.mortgaged = true;

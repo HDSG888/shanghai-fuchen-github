@@ -430,15 +430,36 @@ test('车站与公用事业按持有数量计算租金', () => {
   assert.equal(Engine.calcRent(game, D.BOARD[utilities[0]], player(game, 'b'), {}), 0);
 });
 
-test('抵押只看自己同组建筑，不受对手建筑阻挡', () => {
+test('抵押只看当前地产建筑，同组其他地产可同时存在建筑', () => {
   const game = makeGame(2);
-  game.properties[1].ownerId = 'b';
+  game.properties[1].ownerId = 'a';
   game.properties[1].level = 1;
   game.properties[3].ownerId = 'a';
   const before = player(game, 'a').cash;
   perform(game, 'a', 'mortgage', { index: 3 });
   assert.equal(game.properties[3].mortgaged, true);
   assert.equal(player(game, 'a').cash, before + D.getMortgageValue(D.BOARD[3]));
+});
+
+test('当前地产有建筑时不能抵押', () => {
+  const game = makeGame(2);
+  game.properties[3].ownerId = 'a';
+  game.properties[3].level = 1;
+  assert.throws(() => perform(game, 'a', 'mortgage', { index: 3 }), /出售这块地/);
+});
+
+test('交易邀请中的地产不能抵押', () => {
+  const game = makeGame(2);
+  game.properties[3].ownerId = 'a';
+  perform(game, 'a', 'tradePropose', {
+    toId: 'b',
+    giveProps: [3],
+    wantProps: [],
+    giveCash: 0,
+    wantCash: 500
+  });
+  assert.ok(game.trade);
+  assert.throws(() => perform(game, 'a', 'mortgage', { index: 3 }), /交易邀请/);
 });
 
 test('玩家交易：地产与现金同时交割', () => {
