@@ -37,7 +37,7 @@
     { id: 'rabbit', emoji: '🐰', color: '#b46882', label: '粉兔' }
   ];
 
-  const LARGE_BOARD = [
+  const LARGE_BOARD_BASE = [
     { i: 0, type: 'go', name: '起点', sub: 'GO', desc: '经过或停留领取 ¥2000' },
     { i: 1, type: 'property', name: '大理巷', group: 'brown', price: 600, rent: 60 },
     { i: 2, type: 'property', name: '开封汴梁', group: 'zhongyuan', price: 2200, rent: 220 },
@@ -95,6 +95,23 @@
     { i: 54, type: 'property', name: '成都锦里', group: 'xinan', price: 2600, rent: 260 },
     { i: 55, type: 'property', name: '昆明滇池', group: 'xinan', price: 2700, rent: 270 }
   ];
+
+  // Large board: 17 x 14 perimeter (58 tiles), square cells and a wider table.
+  // Corners are 0 / 16 / 29 / 45. One extra Chance and Fate pair makes 58.
+  const LARGE_BOARD_LAYOUT = [
+    ...Array.from({ length: 14 }, (_, i) => i),
+    'chance', 'fate', 14,
+    ...Array.from({ length: 12 }, (_, i) => 15 + i),
+    28, 27,
+    ...Array.from({ length: 13 }, (_, i) => 29 + i),
+    55, 42,
+    ...Array.from({ length: 12 }, (_, i) => 43 + i)
+  ];
+  const LARGE_BOARD = LARGE_BOARD_LAYOUT.map((ref, i) => {
+    if (ref === 'chance') return { i, type: 'chance', name: '机会', sub: 'CHANCE' };
+    if (ref === 'fate') return { i, type: 'fate', name: '命运', sub: 'FATE' };
+    return { ...LARGE_BOARD_BASE[ref], i };
+  });
 
   const EARLY_CITY_NAMES = [
     '大理巷', '丽江路',
@@ -196,6 +213,8 @@
       name: '小棋盘',
       tiles: 40,
       side: 10,
+      cols: 11,
+      rows: 11,
       cityCount: 28,
       chanceCount: 1,
       fateCount: 1,
@@ -209,6 +228,8 @@
       name: '中棋盘',
       tiles: 48,
       side: 12,
+      cols: 13,
+      rows: 13,
       cityCount: 32,
       chanceCount: 2,
       fateCount: 2,
@@ -220,11 +241,13 @@
     large: {
       id: 'large',
       name: '大棋盘',
-      tiles: 56,
+      tiles: 58,
       side: 14,
+      cols: 17,
+      rows: 14,
       cityCount: 40,
-      chanceCount: 2,
-      fateCount: 2,
+      chanceCount: 3,
+      fateCount: 3,
       bankReserve: 1000000,
       maxPlayers: 6,
       recommended: '4–6 人',

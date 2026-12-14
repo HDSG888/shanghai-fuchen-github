@@ -1,4 +1,4 @@
-﻿'use strict';
+'use strict';
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -35,21 +35,21 @@ function player(game, id) {
   return game.players.find((p) => p.id === id);
 }
 
-test('初始化 56 格棋盘与 2 位玩家', () => {
+test('初始化 58 格棋盘与 2 位玩家', () => {
   const game = makeGame(2);
   assert.equal(game.players.length, 2);
-  assert.equal(D.BOARD.length, 56);
+  assert.equal(D.BOARD.length, 58);
   assert.equal(Object.keys(game.properties).length, 46);
   assert.equal(D.BOARD.filter((tile) => tile.type === 'property').length, 40);
-  assert.equal(D.JAIL_INDEX, 14);
-  assert.equal(D.FREE_PARKING_INDEX, 28);
+  assert.equal(D.JAIL_INDEX, 16);
+  assert.equal(D.FREE_PARKING_INDEX, 29);
   assert.equal(D.BOARD.filter((tile) => tile.group === 'jiangnan').length, 4);
   assert.equal(D.BOARD.filter((tile) => tile.group === 'xibei').length, 4);
   assert.equal(D.BOARD.filter((tile) => tile.group === 'lingnan').length, 4);
   assert.equal(D.BOARD.filter((tile) => tile.group === 'zhongyuan').length, 3);
   assert.equal(D.BOARD.filter((tile) => tile.group === 'xinan').length, 3);
-  assert.equal(D.BOARD.filter((tile) => tile.type === 'chance').length, 2);
-  assert.equal(D.BOARD.filter((tile) => tile.type === 'fate').length, 2);
+  assert.equal(D.BOARD.filter((tile) => tile.type === 'chance').length, 3);
+  assert.equal(D.BOARD.filter((tile) => tile.type === 'fate').length, 3);
   assert.equal(D.BANK_RESERVE, 1000000);
   assert.equal(D.CHANCE_CARDS.find((c) => c.id === 'c10').effect.targetType, 'free');
   assert.equal(D.FATE_CARDS.find((c) => c.id === 'f12').effect.targetType, 'jail');
@@ -77,8 +77,8 @@ test('三种棋盘尺寸与对应银行准备金', () => {
     assert.equal(game.board.filter((tile) => tile.type === 'fate').length, preset.fateCount);
     assert.equal(game.bank.reserve, preset.bankReserve);
     assert.equal(game.settings.boardSize, size);
-    assert.equal(game.board.find((tile) => tile.type === 'jail').i, preset.side);
-    assert.equal(game.board.find((tile) => tile.type === 'free').i, preset.side * 2);
+    assert.equal(game.board.find((tile) => tile.type === 'jail').i, size === 'large' ? 16 : preset.side);
+    assert.equal(game.board.find((tile) => tile.type === 'free').i, size === 'large' ? 29 : preset.side * 2);
   }
 });
 
@@ -118,7 +118,7 @@ test('掷骰、买地与结束回合', () => {
 
 test('经过起点领取奖金', () => {
   const game = makeGame(2);
-  player(game, 'a').position = 55;
+  player(game, 'a').position = 57;
   perform(game, 'a', 'roll', {}, [1, 1]);
   assert.equal(player(game, 'a').position, 1);
   assert.equal(player(game, 'a').cash, 17000);
@@ -193,7 +193,7 @@ test('无需集齐同色街区即可加盖，落地可触发加盖', () => {
 
   const game2 = makeGame(2);
   game2.properties[1].ownerId = 'a';
-  player(game2, 'a').position = 55;
+  player(game2, 'a').position = 57;
   perform(game2, 'a', 'roll', {}, [1, 1]);
   assert.equal(player(game2, 'a').position, 1);
   assert.equal(player(game2, 'a').cash, 17000);
@@ -207,8 +207,9 @@ test('无需集齐同色街区即可加盖，落地可触发加盖', () => {
 
 test('公用事业每轮为业主产生收益', () => {
   const game = makeGame(2);
-  game.properties[10].ownerId = 'a';
-  game.properties[24].ownerId = 'a';
+  const utilityIndexes = D.BOARD.filter((tile) => tile.type === 'utility').map((tile) => tile.i);
+  game.properties[utilityIndexes[0]].ownerId = 'a';
+  game.properties[utilityIndexes[1]].ownerId = 'a';
   game.turn.playerId = 'b';
   game.phase = 'awaitEnd';
   game.turn.hasRolled = true;
@@ -375,19 +376,21 @@ test('购买土地与建造的费用进入银行', () => {
 test('车站与公用事业按持有数量计算租金', () => {
   const game = makeGame(2);
   game.turn.dice = [3, 4];
-  game.properties[5].ownerId = 'a';
-  assert.equal(Engine.calcRent(game, D.BOARD[5], player(game, 'a'), {}), 250);
-  game.properties[15].ownerId = 'a';
-  game.properties[25].ownerId = 'a';
-  game.properties[35].ownerId = 'a';
-  assert.equal(Engine.calcRent(game, D.BOARD[5], player(game, 'a'), {}), 2000);
+  const stations = D.BOARD.filter((tile) => tile.type === 'station').map((tile) => tile.i);
+  const utilities = D.BOARD.filter((tile) => tile.type === 'utility').map((tile) => tile.i);
+  game.properties[stations[0]].ownerId = 'a';
+  assert.equal(Engine.calcRent(game, D.BOARD[stations[0]], player(game, 'a'), {}), 250);
+  game.properties[stations[1]].ownerId = 'a';
+  game.properties[stations[2]].ownerId = 'a';
+  game.properties[stations[3]].ownerId = 'a';
+  assert.equal(Engine.calcRent(game, D.BOARD[stations[0]], player(game, 'a'), {}), 2000);
 
-  game.properties[10].ownerId = 'b';
-  assert.equal(Engine.calcRent(game, D.BOARD[10], player(game, 'b'), {}), 8 * 7);
-  game.properties[24].ownerId = 'b';
-  assert.equal(Engine.calcRent(game, D.BOARD[10], player(game, 'b'), {}), 20 * 7);
-  game.properties[10].mortgaged = true;
-  assert.equal(Engine.calcRent(game, D.BOARD[10], player(game, 'b'), {}), 0);
+  game.properties[utilities[0]].ownerId = 'b';
+  assert.equal(Engine.calcRent(game, D.BOARD[utilities[0]], player(game, 'b'), {}), 8 * 7);
+  game.properties[utilities[1]].ownerId = 'b';
+  assert.equal(Engine.calcRent(game, D.BOARD[utilities[0]], player(game, 'b'), {}), 20 * 7);
+  game.properties[utilities[0]].mortgaged = true;
+  assert.equal(Engine.calcRent(game, D.BOARD[utilities[0]], player(game, 'b'), {}), 0);
 });
 
 test('玩家交易：地产与现金同时交割', () => {

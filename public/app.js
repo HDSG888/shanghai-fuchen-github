@@ -81,6 +81,24 @@
   /* 基础工具                                                           */
   /* ------------------------------------------------------------------ */
 
+  function clientMeta() {
+    const device = document.documentElement.dataset.device === 'mobile' ? 'mobile' : 'desktop';
+    const ua = navigator.userAgent || '';
+    const embedded = /MicroMessenger|QQ\/|MQQBrowser|Weibo/i.test(ua);
+    return { device, embedded };
+  }
+
+  function deviceBadge(p) {
+    const mobile = p && p.device === 'mobile';
+    const label = mobile
+      ? (p.embedded ? '手机 · 内置浏览器' : '手机')
+      : '电脑';
+    const icon = mobile
+      ? '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2"></rect><path d="M10.5 18.5h3"></path></svg>'
+      : '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="4" width="19" height="13" rx="2"></rect><path d="M8 21h8M12 17v4"></path></svg>';
+    return `<span class="device-badge ${mobile ? 'mobile' : 'desktop'}${p && p.embedded ? ' embedded' : ''}" title="${label}" aria-label="${label}">${icon}</span>`;
+  }
+
   function esc(value) {
     return String(value == null ? '' : value).replace(/[&<>"']/g, (ch) => ({
       '&': '&amp;',
@@ -728,7 +746,7 @@
         renderBoardArea();
         renderModals();
       }
-    }, 560);
+    }, 820);
   }
 
   function showArrivalRing(index) {
@@ -737,14 +755,24 @@
     const boardRect = board.getBoundingClientRect();
     const center = tileCenter(index, board, boardRect);
     if (!center) return;
-    const ring = document.createElement('div');
-    ring.className = 'arrival-ring';
-    ring.style.left = `${center.x}px`;
-    ring.style.top = `${center.y}px`;
-    ring.style.width = `${Math.max(18, center.w * 0.92)}px`;
-    ring.style.height = `${Math.max(18, center.h * 0.92)}px`;
-    board.appendChild(ring);
-    setTimeout(() => ring.remove(), 620);
+    const outer = document.createElement('div');
+    outer.className = 'arrival-ring outer';
+    outer.style.left = `${center.x}px`;
+    outer.style.top = `${center.y}px`;
+    outer.style.width = `${Math.max(28, center.w * 2.35)}px`;
+    outer.style.height = `${Math.max(28, center.h * 2.35)}px`;
+    const inner = document.createElement('div');
+    inner.className = 'arrival-ring inner';
+    inner.style.left = `${center.x}px`;
+    inner.style.top = `${center.y}px`;
+    inner.style.width = `${Math.max(20, center.w * 1.35)}px`;
+    inner.style.height = `${Math.max(20, center.h * 1.35)}px`;
+    board.appendChild(outer);
+    board.appendChild(inner);
+    setTimeout(() => {
+      outer.remove();
+      inner.remove();
+    }, 900);
   }
 
   function runMovement(move) {
@@ -1002,7 +1030,7 @@
     ui.busy = true;
     setEntryBusy(true);
     try {
-      const data = await api('/api/create', { name });
+      const data = await api('/api/create', { name, ...clientMeta() });
       ui.meId = data.playerId;
       saveSession(data.code, data.token, data.playerId);
       if (name) saveJSON(NAME_KEY, name);
@@ -1032,7 +1060,7 @@
     ui.busy = true;
     setEntryBusy(true);
     try {
-      const data = await api('/api/join', { code, name });
+      const data = await api('/api/join', { code, name, ...clientMeta() });
       ui.meId = data.playerId;
       saveSession(data.code, data.token, data.playerId);
       if (name) saveJSON(NAME_KEY, name);
@@ -1180,9 +1208,10 @@
     const vh = (window.visualViewport && window.visualViewport.height) || window.innerHeight;
     const vw = (window.visualViewport && window.visualViewport.width) || window.innerWidth;
     const mobile = document.documentElement.dataset.device === 'mobile';
+    const ratio = BOARD.length === 58 ? 17 / 14 : 1;
     const base = mobile
-      ? Math.min(vh - 62, vw * 0.94)
-      : Math.min(vh - 58, 1100, vw * 0.96);
+      ? Math.min((vh - 62) * ratio, vw * 0.94)
+      : Math.min((vh - 58) * ratio, 1240, vw * 0.96);
     board.style.width = `${Math.round(base * ui.boardScale)}px`;
   }
 
@@ -1235,7 +1264,7 @@
           <div class="seat-card filled ${p.id === s.hostId ? 'host' : ''} ${p.online ? '' : 'offline'}">
             <span class="seat-avatar" style="--seat:${esc(p.color)}">${esc(p.emoji)}</span>
             <div class="seat-info">
-              <span class="seat-name">${esc(p.name)}${p.id === ui.meId ? '（你）' : ''}</span>
+              <span class="seat-name">${esc(p.name)}${p.id === ui.meId ? '（你）' : ''}${deviceBadge(p)}</span>
               <span class="seat-tags">
                 ${p.id === s.hostId ? '<span class="mini-tag gold">房主</span>' : ''}
                 ${p.ready ? '<span class="mini-tag green">已准备</span>' : '<span class="mini-tag">未准备</span>'}
@@ -1457,7 +1486,22 @@
   /* 棋盘                                                               */
   /* ------------------------------------------------------------------ */
 
+  function boardDims() {
+    if (BOARD.length === 58) return { cols: 17, rows: 14, corners: [0, 16, 29, 45] };
+    const side = BOARD.length / 4;
+    const size = side + 1;
+    const corners = [0, side, side * 2, side * 3];
+    return { cols: size, rows: size, corners };
+  }
+
   function gridPos(index) {
+    const { cols, rows } = boardDims();
+    if (BOARD.length === 58) {
+      if (index <= 16) return { row: rows, col: cols - index, edge: 'bottom' };
+      if (index <= 29) return { row: rows - (index - 16), col: 1, edge: 'left' };
+      if (index <= 45) return { row: 1, col: index - 29 + 1, edge: 'top' };
+      return { row: index - 45 + 1, col: cols, edge: 'right' };
+    }
     const side = BOARD.length / 4;
     const size = side + 1;
     if (index <= side) return { row: size, col: size - index, edge: 'bottom' };
@@ -1471,10 +1515,9 @@
     const g = s.game;
     const current = currentPlayer();
     const board = $('#board');
-    const boardSide = BOARD.length / 4;
-    const boardSize = boardSide + 1;
-    board.style.setProperty('--board-n', String(boardSize));
-    board.style.setProperty('--board-end', String(boardSize));
+    const dims = boardDims();
+    board.style.setProperty('--board-cols', String(dims.cols));
+    board.style.setProperty('--board-rows', String(dims.rows));
     board.classList.remove('board--small', 'board--medium', 'board--large');
     board.classList.add(`board--${g.settings.boardSize || 'large'}`);
     const tiles = BOARD.map((tile) => {
@@ -1482,8 +1525,7 @@
       const prop = g.properties[tile.i];
       const owner = prop && prop.ownerId ? playerById(prop.ownerId) : null;
       const playersHere = s.players.filter((p) => p.position === tile.i && !p.bankrupt);
-      const side = boardSide;
-      const isCorner = tile.i % side === 0;
+      const isCorner = dims.corners.includes(tile.i);
       const isCurrent = current && current.position === tile.i && g.phase !== 'ended' && !ui.motionLock;
       const classes = [
         'tile',
@@ -1843,7 +1885,7 @@
           <span class="player-avatar" style="--player-color:${esc(p.color)}">${esc(p.emoji)}<i class="tiny-dot ${online}"></i></span>
           <div class="player-main">
             <div class="player-name-line">
-              <span class="player-name">${esc(p.name)}</span>
+              <span class="player-name">${esc(p.name)}${deviceBadge(p)}</span>
               ${p.id === ui.meId ? '<span class="player-you">你</span>' : ''}
               ${p.bankrupt ? '<span class="player-you" style="background:rgba(201,83,71,.14);color:#a44a3e">破产</span>' : ''}
             </div>
@@ -2266,6 +2308,7 @@
       return `bank:${ui.bankMode}:${me().cash}:${me().deposit}:${me().loan}:${g.bank ? g.bank.liquidity : 0}`;
     }
     if (manual.type === 'player') return `player:${manual.payload.id}:${g.turn.playerId}`;
+    if (manual.type === 'largeBoardWarning') return `largeBoard:${manual.payload.size}`;
     if (manual.type === 'help') return 'help';
     return manual.type;
   }
@@ -2281,6 +2324,7 @@
     if (type === 'tradeCreate') return tradeCreateModal();
     if (type === 'bank') return bankModal();
     if (type === 'player') return playerModal(payload.id);
+    if (type === 'largeBoardWarning') return largeBoardWarningModal(payload.size);
     if (type === 'help') return helpModal();
     if (type === 'language') return languageModal();
     return '';
@@ -2425,6 +2469,28 @@
       foot: `
         <button class="btn btn-primary" type="button" data-act="upgrade" ${canPay ? '' : 'disabled'}>加盖 ${money(pending.cost)}</button>
         <button class="btn btn-ghost" type="button" data-act="skipUpgrade">暂不开发</button>`
+    });
+  }
+
+  function largeBoardWarningModal(size) {
+    const url = location.href;
+    return modalShell({
+      eyebrow: 'LARGE BOARD',
+      title: '大棋盘需要横屏',
+      sub: '建议使用手机系统浏览器打开；微信、QQ 等内置浏览器可能无法旋转屏幕。',
+      dismissible: true,
+      body: `
+        <div class="large-board-warning">
+          <p>大棋盘采用 17 × 14 的宽屏布局。电脑可直接游玩；手机请横屏，并尽量使用系统浏览器。</p>
+          <div class="large-board-link">
+            <input id="largeBoardLink" type="text" readonly value="${esc(url)}" aria-label="当前房间链接">
+            <button class="btn btn-ghost btn-sm" type="button" data-act="copyRoomLink">复制链接</button>
+          </div>
+          <p class="large-board-hint">如果你确定使用当前浏览器，也可以继续选择大棋盘。</p>
+        </div>`,
+      foot: `
+        <button class="btn btn-ghost" type="button" data-act="largeBoardCancel">取消</button>
+        <button class="btn btn-primary" type="button" data-act="largeBoardAck" data-size="${esc(size)}">我已知悉，继续</button>`
     });
   }
 
@@ -3423,10 +3489,48 @@
       if (['startingCash', 'roundLimit', 'turnSeconds'].includes(key)) value = Number(value);
       const s = ui.state;
       if (!s) return;
+      if (key === 'boardSize' && value === 'large' && s.settings.boardSize !== 'large') {
+        ui.manualModal = { type: 'largeBoardWarning', payload: { size: 'large' } };
+        ui.forceModal = true;
+        renderModals();
+        return;
+      }
       sfx('click');
       const next = { ...s.settings, [key]: value };
       if (key === 'boardSize' && BOARD_PRESETS[value]) next.bankReserve = BOARD_PRESETS[value].bankReserve;
       sendAction('lobby.settings', { settings: next });
+      return;
+    }
+    if (act === 'largeBoardCancel') {
+      ui.manualModal = null;
+      ui.forceModal = true;
+      renderModals();
+      return;
+    }
+    if (act === 'largeBoardAck') {
+      const s = ui.state;
+      if (!s) return;
+      const size = 'large';
+      const next = { ...s.settings, boardSize: size, bankReserve: BOARD_PRESETS[size].bankReserve };
+      ui.manualModal = null;
+      ui.forceModal = true;
+      sfx('click');
+      sendAction('lobby.settings', { settings: next });
+      return;
+    }
+    if (act === 'copyRoomLink') {
+      const text = location.href;
+      const done = () => toast('房间链接已复制。', 'success');
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(done).catch(() => toast('复制失败，请手动复制链接。', 'error'));
+      } else {
+        const input = $('#largeBoardLink');
+        if (input) {
+          input.focus();
+          input.select();
+          try { document.execCommand('copy'); done(); } catch (err) { toast('复制失败，请手动复制链接。', 'error'); }
+        }
+      }
       return;
     }
     if (act === 'bankSuggested') {
@@ -3888,6 +3992,7 @@
 
   init();
 })();
+
 
 
 
