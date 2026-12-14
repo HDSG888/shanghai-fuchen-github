@@ -1,4 +1,4 @@
-'use strict';
+﻿'use strict';
 
 (function () {
   const D = window.MG_DATA;
@@ -1276,7 +1276,7 @@
       </div>
       <div class="topbar-center">${roomChip()}</div>
       <div class="topbar-right">
-        <button class="icon-btn theme-trigger" type="button" data-act="theme" title="切换界面主题">◐</button>
+        <button class="icon-btn theme-trigger" type="button" data-act="theme" title="切换界面主题" aria-label="切换界面主题"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"></circle><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor" stroke="none"></path></svg></button>
         ${languageChip()}
         ${connPill()}
         ${s.hostId === ui.meId ? '<button class="btn btn-ghost btn-sm close-room-btn" type="button" data-act="closeRoom">关闭房间</button>' : ''}
@@ -1504,7 +1504,7 @@
         <span class="top-meta round-meta">${ended ? '牌局结束' : `轮到 ${esc(cp ? cp.name : '—')}`}</span>
       </div>
       <div class="topbar-right">
-        <button class="icon-btn theme-trigger" type="button" data-act="theme" title="切换界面主题">◐</button>
+        <button class="icon-btn theme-trigger" type="button" data-act="theme" title="切换界面主题" aria-label="切换界面主题"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"></circle><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor" stroke="none"></path></svg></button>
         ${languageChip()}
         ${connPill()}
         ${s.hostId === ui.meId ? '<button class="btn btn-ghost btn-sm close-room-btn" type="button" data-act="closeRoom">关闭房间</button>' : ''}
@@ -4127,6 +4127,7 @@
 
   init();
 })();
+
 
 
 

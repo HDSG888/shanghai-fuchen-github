@@ -3838,6 +3838,96 @@ html[data-device="mobile"] .game-screen.focus-board .board--large {
   }
 }
 
+/* Unified top-right controls across every theme. */
+.topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.topbar-right > .icon-btn,
+.topbar-right > .btn,
+.topbar-right > .theme-launch,
+.topbar-right > .top-meta {
+  height: 34px;
+  min-height: 34px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 0 11px;
+  border: 1px solid var(--t-topbar-border, rgba(255, 255, 255, .2));
+  border-radius: 999px;
+  background: var(--t-topbar-chip, rgba(255, 255, 255, .08));
+  color: var(--t-topbar-text, #f4ecd8);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, .38),
+    0 6px 16px rgba(0, 0, 0, .12);
+  backdrop-filter: blur(16px) saturate(155%);
+  -webkit-backdrop-filter: blur(16px) saturate(155%);
+  font-size: 9.5px;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+  transition: background .18s ease, border-color .18s ease, color .18s ease, transform .16s ease, box-shadow .18s ease;
+}
+.topbar-right > .icon-btn {
+  width: 34px;
+  min-width: 34px;
+  padding: 0;
+}
+.topbar-right > .theme-launch { margin-left: 0; }
+.topbar-right > .theme-trigger svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+}
+.topbar-right > .theme-trigger svg path { fill: currentColor; stroke: none; opacity: .82; }
+.topbar-right > .theme-launch .lang-label { font-size: 9px; }
+.topbar-right > .icon-btn:hover,
+.topbar-right > .btn:hover,
+.topbar-right > .theme-launch:hover {
+  background: color-mix(in srgb, var(--t-topbar-chip, rgba(255, 255, 255, .08)) 65%, white 35%);
+  border-color: var(--t-topbar-gold, rgba(214, 180, 106, .6));
+  transform: translateY(-1px);
+}
+.topbar-right > .icon-btn:active,
+.topbar-right > .btn:active,
+.topbar-right > .theme-launch:active { transform: scale(.96); }
+.topbar-right > .icon-btn.on {
+  color: var(--t-topbar-gold, #d6b46a);
+  border-color: color-mix(in srgb, var(--t-topbar-gold, #d6b46a) 55%, transparent);
+}
+.topbar-right > .close-room-btn {
+  color: #a44a3e;
+  border-color: rgba(164, 74, 62, .34);
+}
+.topbar-right > .btn-primary {
+  color: #2b2418;
+  border-color: rgba(255, 235, 190, .62);
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, .38), transparent 46%),
+    linear-gradient(135deg, #e1c477, #b8883e);
+}
+.topbar-right > .top-meta {
+  color: var(--t-topbar-muted, rgba(244, 236, 218, .72));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .22);
+}
+.topbar-right .help-btn b { font-size: 12px; }
+.topbar-right .help-btn span { font-size: 9px; }
+@media (max-width: 760px) {
+  .topbar-right > .icon-btn,
+  .topbar-right > .btn,
+  .topbar-right > .theme-launch,
+  .topbar-right > .top-meta {
+    height: 32px;
+    min-height: 32px;
+    padding: 0 9px;
+  }
+  .topbar-right > .icon-btn { width: 32px; min-width: 32px; padding: 0; }
+}
+
 /* Log filter sits on a light glass panel in every theme. */
 .log-filter { border-color: rgba(25, 51, 46, .12); background: rgba(255, 255, 255, .26); }
 .log-filter summary { color: #65776a; }
