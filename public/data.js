@@ -31,7 +31,6 @@
     { id: 'fox', emoji: '🦊', color: '#c95347', label: '赤狐' },
     { id: 'whale', emoji: '🐳', color: '#356aa8', label: '蓝鲸' },
     { id: 'frog', emoji: '🐸', color: '#3d8a60', label: '青蛤' },
-    { id: 'tiger', emoji: '🐯', color: '#b8862f', label: '金虎' },
     { id: 'panda', emoji: '🐼', color: '#6d737c', label: '墨竹' },
     { id: 'owl', emoji: '🦉', color: '#8a6848', label: '夜枭' },
     { id: 'rabbit', emoji: '🐰', color: '#b46882', label: '粉兔' }

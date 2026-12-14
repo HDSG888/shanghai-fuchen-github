@@ -1,4 +1,4 @@
-﻿'use strict';
+'use strict';
 
 const D = require('../public/data.js');
 
@@ -476,8 +476,8 @@ function chargePlayer(game, player, amount, creditorId, reason, options) {
       creditor.cash += value;
       creditor.stats.rentEarned = (creditor.stats.rentEarned || 0) + value;
       creditor.stats.maxRentEarned = Math.max(creditor.stats.maxRentEarned || 0, value);
-      addLog(game, 'rent', `${player.name} 向 ${creditor.name} 支付 ${formatMoney(value)}${reason ? `（${reason}）` : ''}。`);
-    } else {
+      if (!opts.silent) addLog(game, 'rent', `${player.name} 向 ${creditor.name} 支付 ${formatMoney(value)}${reason ? `（${reason}）` : ''}。`);
+    } else if (!opts.silent) {
       addLog(game, 'money', `${player.name} 支付 ${formatMoney(value)}${reason ? `（${reason}）` : ''}。`);
     }
     if (opts.pot) {
@@ -570,7 +570,16 @@ function resolveLanding(game, player, options) {
       return;
     }
     const rent = calcRent(game, tile, owner, opts);
-    chargePlayer(game, player, rent, owner.id, `「${tile.name}」租金`);
+    if (rent <= 0) return;
+    game.pending = {
+      type: 'rent',
+      playerId: player.id,
+      creditorId: owner.id,
+      amount: rent,
+      tileIndex: tile.i,
+      reason: `「${tile.name}」租金`
+    };
+    game.phase = 'rent';
     return;
   }
 
@@ -728,6 +737,16 @@ function addArrears(player, amount) {
   if (!value) return;
   player.arrears = (player.arrears || 0) + value;
   player.arrearsBase = (player.arrearsBase || 0) + value;
+}
+
+function endTurnDue(player) {
+  if (!player || player.bankrupt) return 0;
+  const arrearsPenalty = (player.arrears || 0) > 0
+    ? roundUp((player.arrearsBase || player.arrears || 0) * LOAN_OVERDUE_RATE)
+    : 0;
+  const loanInterest = loanInterestFor(player.loan || 0, false);
+  const reliefInterest = roundUp((player.relief || 0) * RELIEF_RATE);
+  return arrearsPenalty + loanInterest + reliefInterest;
 }
 
 function processPlayerDebtSettlement(game, player) {
@@ -1176,6 +1195,19 @@ function applyCard(game, player, card, deckName) {
   }
 }
 
+function payRentAction(game, playerId) {
+  const player = requireCurrent(game, playerId);
+  if (!game.pending || game.pending.type !== 'rent') fail('当前没有待支付的租金。', 'NO_RENT');
+  if (game.pending.playerId !== playerId) fail('这笔租金不属于你。', 'NOT_YOUR_RENT');
+  const pending = game.pending;
+  game.pending = null;
+  const result = chargePlayer(game, player, pending.amount, pending.creditorId, pending.reason, { silent: true });
+  if (result === 'paid') {
+    finishAction(game);
+    checkActive(game);
+  }
+}
+
 function payDebtAction(game, playerId) {
   const player = requireCurrent(game, playerId);
   if (!game.pending || game.pending.type !== 'debt') fail('当前没有待支付款项。', 'NO_DEBT');
@@ -1186,7 +1218,9 @@ function payDebtAction(game, playerId) {
   const creditor = pending.creditorId ? playerById(game, pending.creditorId) : null;
   if (creditor) {
     creditor.cash += pending.amount;
-    addLog(game, 'rent', `${player.name} 向 ${creditor.name} 支付 ${formatMoney(pending.amount)}（${pending.reason}）。`);
+    if (!String(pending.reason || '').includes('租金')) {
+      addLog(game, 'rent', `${player.name} 向 ${creditor.name} 支付 ${formatMoney(pending.amount)}（${pending.reason}）。`);
+    }
   } else {
     addLog(game, 'money', `${player.name} 支付 ${formatMoney(pending.amount)}（${pending.reason}）。`);
   }
@@ -1703,6 +1737,8 @@ function perform(game, playerId, action, payload, rng) {
       return passBidAction(game, playerId);
     case 'cardAck':
       return cardAckAction(game, playerId);
+    case 'payRent':
+      return payRentAction(game, playerId);
     case 'payDebt':
       return payDebtAction(game, playerId);
     case 'bankrupt':
@@ -1764,6 +1800,7 @@ function toPublic(game) {
     arrears: p.arrears || 0,
     loanRate: loanRateFor(p.loan, false),
     loanOverdue: (p.arrears || 0) > 0,
+    endTurnDue: endTurnDue(p),
     borrowable: availableBorrow(game, p),
     position: p.position,
     inJail: p.inJail,

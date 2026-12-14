@@ -1,4 +1,4 @@
-﻿/* ==========================================================================
+/* ==========================================================================
    商海浮沉 · 视觉系统
    ========================================================================== */
 :root {
@@ -1192,12 +1192,11 @@ a { color: inherit; }
 .tile-event .tile-name { font-family: var(--serif); letter-spacing: .12em; }
 .tile-tax { background: linear-gradient(155deg, #fbf3e2, #e8d6b6); }
 .tile-tax .tile-icon { background: #8a6d43; }
-.tile-owned {
+.tile.tile-owned {
   box-shadow:
-    inset 0 0 0 2.5px var(--owner-color, #cf5a4a),
-    inset 0 0 0 4px rgba(255, 255, 255, .35),
-    inset 0 1px 0 rgba(255, 255, 255, .6),
-    0 2px 5px rgba(0, 0, 0, .12);
+    0 0 0 3px var(--owner-color, #cf5a4a),
+    0 0 0 4.5px rgba(255, 255, 255, .72),
+    0 2px 7px rgba(0, 0, 0, .2);
 }
 .owner-flag {
   position: absolute;
@@ -1681,6 +1680,7 @@ a { color: inherit; }
 .player-name-line { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .player-name { font-size: 11px; font-weight: 800; color: #223831; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .player-you { flex: none; padding: 1px 4px; border-radius: 3px; background: rgba(184, 134, 47, .15); color: #8c6728; font-size: 7px; font-weight: 700; }
+.player-due { color: #a44a3e; font-weight: 800; font-size: 8px; white-space: nowrap; }
 .player-sub { display: flex; gap: 5px; align-items: center; margin-top: 1px; color: #7d6f58; font-size: 8.6px; white-space: nowrap; overflow: hidden; }
 .player-sub .jail { color: #a14a3e; font-weight: 700; }
 .player-loc { color: #4d665b; font-weight: 700; overflow: hidden; text-overflow: ellipsis; }
@@ -3705,6 +3705,69 @@ html[data-device="mobile"] .game-screen.focus-board .board--large {
   html[data-device="mobile"] .game-screen.focus-board .board--large {
     width: min(calc(100vw - 8px), calc((var(--vvh, 100dvh) - 62px) * 1.2143));
   }
+}
+
+.rent-receipt { display: flex; flex-direction: column; gap: 8px; }
+.rent-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 8px 10px; border-bottom: 1px solid rgba(25, 51, 46, .08); color: #6f7f73; font-size: 10px; }
+.rent-row b { color: #263c32; font-size: 12px; }
+.rent-row b.red { color: #a44a3e; }
+.rent-warning { margin: 8px 0 0; padding: 8px 10px; border-radius: 8px; background: rgba(164, 74, 62, .08); color: #9b4b3f; font-size: 9px; line-height: 1.6; }
+
+/* Standalone chance/fate card: one card, one button, real 3D flip. */
+.card-overlay {
+  position: fixed; inset: 0; z-index: 120;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 22px; padding: 24px;
+  background: rgba(4, 14, 13, .72);
+  backdrop-filter: blur(14px) saturate(115%);
+  -webkit-backdrop-filter: blur(14px) saturate(115%);
+}
+.card-owner { color: rgba(245, 236, 214, .72); font-size: 11px; letter-spacing: .04em; }
+.card-scene { perspective: 1200px; width: min(76vw, 330px); }
+.single-card {
+  position: relative; width: 100%; aspect-ratio: 3 / 4.15;
+  transform-style: preserve-3d;
+  transition: transform .78s cubic-bezier(.22, 1, .36, 1);
+  will-change: transform;
+}
+.single-card.revealed { transform: rotateY(180deg); }
+.single-face {
+  position: absolute; inset: 0; backface-visibility: hidden; -webkit-backface-visibility: hidden;
+  display: flex; flex-direction: column; align-items: center; justify-content: space-between;
+  padding: 24px 22px 20px; border-radius: 18px;
+  border: 1px solid rgba(255, 236, 190, .5);
+  box-shadow: 0 26px 60px rgba(0, 0, 0, .48), inset 0 0 0 6px rgba(255, 255, 255, .05), inset 0 0 0 7px rgba(0, 0, 0, .14);
+  overflow: hidden;
+}
+.single-front {
+  background:
+    radial-gradient(circle at 50% 8%, rgba(255, 255, 255, .16), transparent 36%),
+    linear-gradient(155deg, #a34f42, #5f2723);
+  color: #fff6e3;
+  transform: rotateY(180deg);
+}
+.card-overlay.fate .single-front { background: radial-gradient(circle at 50% 8%, rgba(255,255,255,.14), transparent 36%), linear-gradient(155deg, #2c716b, #173c38); }
+.single-back {
+  background:
+    radial-gradient(circle at 50% 38%, rgba(255, 255, 255, .15), transparent 40%),
+    linear-gradient(155deg, #8d5b28, #3e2a16 64%, #21150c);
+  color: rgba(255, 244, 213, .95);
+}
+.card-overlay.fate .single-back { background: radial-gradient(circle at 50% 38%, rgba(255,255,255,.13), transparent 40%), linear-gradient(155deg, #2c716b, #183c38 64%, #0b201d); }
+.single-deck { align-self: flex-start; font-size: 8px; letter-spacing: .3em; color: rgba(255, 246, 220, .58); }
+.single-symbol { font-family: var(--serif); font-size: 56px; line-height: 1; color: rgba(255, 233, 173, .3); }
+.single-copy { width: 100%; }
+.single-title { font-family: var(--serif); font-size: clamp(24px, 7vw, 30px); line-height: 1.25; letter-spacing: .04em; }
+.single-text { margin: 12px 0 0; color: rgba(255, 247, 228, .78); font-size: 12px; line-height: 1.75; }
+.single-wait { color: rgba(255, 244, 215, .45); font-size: 9px; }
+.single-back span { font-size: 9px; letter-spacing: .34em; color: rgba(255, 245, 218, .6); }
+.single-back b { font-family: var(--serif); font-size: 72px; font-weight: 500; line-height: 1; color: rgba(255, 232, 170, .9); }
+.single-back small { font-size: 10px; letter-spacing: .22em; color: rgba(255, 245, 218, .55); }
+.card-overlay-foot { display: flex; justify-content: center; }
+.card-overlay-foot .card-action { min-width: 160px; }
+@media (max-width: 560px) {
+  .card-scene { width: min(82vw, 310px); }
+  .card-overlay { gap: 16px; padding: 16px; }
 }
 
 /* Ownership badge contrast, independent of theme. */

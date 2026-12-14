@@ -68,7 +68,9 @@
     logFilterOpen: false,
     lastPositions: null,
     motionLock: false,
+    motionActive: false,
     motionPlayerId: null,
+    motionFrom: null,
     motionTimer: null,
     motionLayer: null,
     hiddenTokens: new Set(),
@@ -243,6 +245,7 @@
     if (game.phase === 'purchase') return '购买决策';
     if (game.phase === 'upgrade') return '地产加盖';
     if (game.phase === 'card') return '抽取卡牌';
+    if (game.phase === 'rent') return '支付租金';
     if (game.phase === 'debt') return '债务处理';
     if (game.phase === 'auction') return '拍卖中';
     if (game.phase === 'awaitRoll') return game.turn.hasRolled ? '可再行动' : '等待掷骰';
@@ -725,7 +728,9 @@
     }
     ui.hiddenTokens.clear();
     ui.motionLock = false;
+    ui.motionActive = false;
     ui.motionPlayerId = null;
+    ui.motionFrom = null;
     if (ui.state && ui.state.game && ui.state.phase !== 'lobby') {
       renderBoardArea();
       renderModals();
@@ -743,7 +748,9 @@
     showArrivalRing(move.to);
     ui.motionTimer = setTimeout(() => {
       ui.motionLock = false;
+      ui.motionActive = false;
       ui.motionPlayerId = null;
+      ui.motionFrom = null;
       if (ui.state && ui.state.phase !== 'lobby') {
         renderBoardArea();
         renderModals();
@@ -787,6 +794,9 @@
       finishMotion();
       return;
     }
+    ui.motionActive = true;
+    ui.hiddenTokens.add(move.playerId);
+    renderBoardArea();
     const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const total = ui.state.boardLength || BOARD.length;
     const points = [];
@@ -838,8 +848,8 @@
       const segment = Math.min(move.steps - 1, Math.floor(elapsed / per));
       const rawLocal = (elapsed - segment * per) / per;
       const local = rawLocal < 0.5
-        ? 2 * rawLocal * rawLocal
-        : 1 - Math.pow(-2 * rawLocal + 2, 2) / 2;
+        ? 4 * rawLocal * rawLocal * rawLocal
+        : 1 - Math.pow(-2 * rawLocal + 2, 3) / 2;
       const a = points[segment];
       const b = points[segment + 1];
       if (!a || !b) {
@@ -890,8 +900,10 @@
     }
     if (plannedMotion) {
       ui.motionLock = true;
+      ui.motionActive = false;
       ui.motionPlayerId = plannedMotion.playerId;
-      ui.hiddenTokens.add(plannedMotion.playerId);
+      ui.motionFrom = plannedMotion.from;
+      ui.hiddenTokens.delete(plannedMotion.playerId);
       const modalRoot = $('#modalRoot');
       if (modalRoot) {
         modalRoot.innerHTML = '';
@@ -1495,6 +1507,13 @@
   /* 棋盘                                                               */
   /* ------------------------------------------------------------------ */
 
+  function visualPosition(p) {
+    if (ui.motionLock && !ui.motionActive && p.id === ui.motionPlayerId && ui.motionFrom != null) {
+      return ui.motionFrom;
+    }
+    return p.position;
+  }
+
   function boardDims() {
     if (BOARD.length === 58) return { cols: 17, rows: 14, corners: [0, 16, 29, 45] };
     const side = BOARD.length / 4;
@@ -1533,9 +1552,9 @@
       const pos = gridPos(tile.i);
       const prop = g.properties[tile.i];
       const owner = prop && prop.ownerId ? playerById(prop.ownerId) : null;
-      const playersHere = s.players.filter((p) => p.position === tile.i && !p.bankrupt);
+      const playersHere = s.players.filter((p) => visualPosition(p) === tile.i && !p.bankrupt);
       const isCorner = dims.corners.includes(tile.i);
-      const isCurrent = current && current.position === tile.i && g.phase !== 'ended' && !ui.motionLock;
+      const isCurrent = current && visualPosition(current) === tile.i && g.phase !== 'ended' && !ui.motionActive;
       const classes = [
         'tile',
         isCorner ? 'corner' : '',
@@ -1556,17 +1575,12 @@
       const tokens = visibleHere.length
         ? `<span class="token-row">${visibleHere.map((p) => `<i class="board-token ${p.id === g.turn.playerId && g.phase !== 'ended' ? 'active' : ''}" style="--token-color:${esc(p.color)}" title="${esc(p.name)} · 位于「${esc(tile.name)}」">${esc(p.emoji)}</i>`).join('')}</span>`
         : '';
-      const ownerBadge = owner
-        ? `<span class="owner-badge" style="--owner-color:${esc(owner.color)}" title="业主：${esc(owner.name)}">${esc(owner.emoji)}</span>`
-        : '';
-      const ownerFlag = owner ? '<i class="owner-flag" title="有主地产"></i>' : '';
-      const ownerStripe = owner ? `<i class="owner-stripe" style="--owner-color:${esc(owner.color)}"></i>` : '';
       return `
         <div class="${classes}" style="grid-row:${pos.row};grid-column:${pos.col};--tile-color:${esc(tile.color || '#8a5a3b')};--owner-color:${esc(ownerColor)}"
           role="button" tabindex="0" data-act="tile" data-index="${tile.i}" aria-label="${esc(tileAria(tile, prop, owner))}">
           ${band}
           ${tileContent(tile, prop, owner)}
-          ${ownerStripe}${ownerFlag}${mortgage}${houses}${tokens}${ownerBadge}
+          ${mortgage}${houses}${tokens}
         </div>`;
     }).join('');
 
@@ -1701,6 +1715,11 @@
         actionText = `你抽到了「<strong>${esc(g.pending.card.title)}</strong>」，翻开后立即生效。`;
         const cardOpen = ui.cardRevealId === g.pending.card.id;
         buttons.push(`<button class="btn btn-primary" type="button" data-act="${cardOpen ? 'cardAck' : 'cardFlip'}">${cardOpen ? '收下并执行' : '翻开卡牌'}</button>`);
+      } else if (g.phase === 'rent' && g.pending) {
+        const rentOwner = playerById(g.pending.creditorId);
+        actionKicker = 'PAY RENT';
+        actionText = `你到达了 <strong>${esc(rentOwner ? rentOwner.name : '玩家')}</strong> 的「${esc(BOARD[g.pending.tileIndex].name)}」，需要支付 <strong>${money(g.pending.amount)}</strong>。`;
+        buttons.push(`<button class="btn btn-primary" type="button" data-act="payRent">向 ${esc(rentOwner ? rentOwner.name : '房东')} 支付 ${money(g.pending.amount)}</button>`);
       } else if (g.phase === 'debt' && g.pending) {
         actionKicker = 'SETTLE DEBT';
         actionText = `你需要支付 <strong>${money(g.pending.amount)}</strong>，现金 ${money(me().cash)}。可抵押或出售资产。`;
@@ -1748,6 +1767,9 @@
         actionText = `等待 <strong>${esc(cp ? cp.name : '玩家')}</strong> 决定是否给「${esc(BOARD[g.pending.tileIndex].name)}」加盖。`;
       } else if (g.pending && g.pending.type === 'card') {
         actionText = `等待 <strong>${esc(cp ? cp.name : '玩家')}</strong> 翻开卡牌。`;
+      } else if (g.pending && g.pending.type === 'rent') {
+        const owner = playerById(g.pending.creditorId);
+        actionText = `等待 <strong>${esc(cp ? cp.name : '玩家')}</strong> 向 ${esc(owner ? owner.name : '房东')} 支付租金 ${money(g.pending.amount)}。`;
       } else if (g.pending && g.pending.type === 'debt') {
         actionText = `等待 <strong>${esc(cp ? cp.name : '玩家')}</strong> 筹措 ${money(g.pending.amount)}。`;
       } else if (g.phase === 'auction' && g.auction) {
@@ -1896,9 +1918,10 @@
           <span class="player-avatar" style="--player-color:${esc(p.color)}">${esc(p.emoji)}<i class="tiny-dot ${online}"></i></span>
           <div class="player-main">
             <div class="player-name-line">
-              <span class="player-name">${esc(p.name)}${deviceBadge(p)}</span>
+              <span class="player-name">${esc(p.name)}</span>${deviceBadge(p)}
               ${p.id === ui.meId ? '<span class="player-you">你</span>' : ''}
               ${p.bankrupt ? '<span class="player-you" style="background:rgba(201,83,71,.14);color:#a44a3e">破产</span>' : ''}
+              ${p.endTurnDue > 0 ? `<span class="player-due" title="本回合结束预计支付贷款利息与欠息罚息">回合末 ${money(p.endTurnDue)}</span>` : ''}
             </div>
             <div class="player-sub">
               <span class="player-loc">${esc(location)}</span>
@@ -2237,6 +2260,9 @@
     if (g.pending && g.pending.type === 'card') {
       return { type: 'card', key: `card:${g.pending.card.id}:${g.pending.playerId}` };
     }
+    if (g.pending && g.pending.type === 'rent' && g.pending.playerId === ui.meId) {
+      return { type: 'rent', key: `rent:${g.pending.tileIndex}:${g.pending.playerId}:${g.pending.amount}` };
+    }
     if (g.pending && g.pending.type === 'purchase' && g.pending.playerId === ui.meId) {
       return { type: 'purchase', key: `purchase:${g.pending.tileIndex}:${me().cash}` };
     }
@@ -2328,6 +2354,7 @@
     if (type === 'purchase') return purchaseModal();
     if (type === 'upgrade') return upgradeModal();
     if (type === 'card') return cardModal();
+    if (type === 'rent') return rentModal();
     if (type === 'debt') return debtModal();
     if (type === 'auction') return auctionModal();
     if (type === 'gameover') return gameoverModal();
@@ -2505,6 +2532,31 @@
     });
   }
 
+  function rentModal() {
+    const g = ui.state.game;
+    const pending = g.pending;
+    const tile = BOARD[pending.tileIndex];
+    const owner = playerById(pending.creditorId);
+    const p = me();
+    const short = p.cash < pending.amount;
+    return modalShell({
+      eyebrow: 'LANDED ON A PROPERTY',
+      title: `抵达「${esc(tile ? tile.name : '地产')}」`,
+      sub: `这里是 ${esc(owner ? owner.name : '房东')} 的地盘`,
+      dismissible: false,
+      narrow: true,
+      body: `
+        <div class="rent-receipt">
+          <div class="rent-row"><span>业主</span><b>${esc(owner ? owner.emoji : '')} ${esc(owner ? owner.name : '银行')}</b></div>
+          <div class="rent-row"><span>地皮</span><b>${esc(tile ? tile.name : '')}</b></div>
+          <div class="rent-row"><span>应付租金</span><b class="red">${money(pending.amount)}</b></div>
+          <div class="rent-row"><span>你的现金</span><b>${money(p.cash)}</b></div>
+          ${short ? '<p class="rent-warning">现金不足。支付后将进入债务处理，需要变卖资产或融资。</p>' : ''}
+        </div>`,
+      foot: `<button class="btn btn-primary" type="button" data-act="payRent">向 ${esc(owner ? owner.name : '房东')} 支付 ${money(pending.amount)}</button>`
+    });
+  }
+
   function cardModal() {
     const s = ui.state;
     const g = s.game;
@@ -2517,37 +2569,33 @@
     const cardTitle = localizedCard ? localizedCard.title : card.title;
     const cardText = localizedCard ? localizedCard.text : card.text;
     const revealed = ui.cardRevealId === card.id;
-    return modalShell({
-      eyebrow: chance ? 'CHANCE' : 'FATE',
-      title: chance ? '机会卡' : '命运卡',
-      sub: `${esc(p ? p.name : '玩家')} 抽到了一张${chance ? '机会' : '命运'}卡`,
-      dismissible: false,
-      narrow: true,
-      body: `
-        <div class="draw-wrap">
-          <div class="draw-card ${chance ? '' : 'fate'}">
-            <span class="draw-deck">${chance ? 'CHANCE' : 'FATE'} · ${esc(card.id.toUpperCase())}</span>
-            <span class="draw-symbol">${chance ? '?' : '命'}</span>
-            <div>
-              <div class="draw-title">${esc(cardTitle)}</div>
-              <p class="draw-text">${esc(cardText)}</p>
+    const foot = isMine
+      ? (revealed
+        ? '<button class="btn btn-primary card-action" type="button" data-act="cardAck">收下并执行</button>'
+        : '<button class="btn btn-primary card-action" type="button" data-act="cardFlip">翻开卡牌</button>')
+      : '<button class="btn btn-ghost card-action" type="button" disabled>等待对方翻开</button>';
+    return `
+      <div class="card-overlay ${chance ? 'chance' : 'fate'}" role="dialog" aria-modal="true" aria-label="${chance ? '机会卡' : '命运卡'}">
+        <div class="card-scene">
+          <div class="single-card ${revealed ? 'revealed' : ''}">
+            <div class="single-face single-front">
+              <span class="single-deck">${chance ? 'CHANCE' : 'FATE'} · ${esc(card.id.toUpperCase())}</span>
+              <span class="single-symbol">${chance ? '?' : '命'}</span>
+              <div class="single-copy">
+                <div class="single-title">${esc(cardTitle)}</div>
+                <p class="single-text">${esc(cardText)}</p>
+              </div>
+              <span class="single-wait">${isMine ? '翻开后立即执行' : '等待对方执行'}</span>
             </div>
-            <span class="draw-wait">${isMine ? (revealed ? '翻开后立即执行' : '点击翻开，看看抽到了什么') : '等待对方翻开'}</span>
-            ${revealed ? '' : `
-            <div class="card-flip-cover ${chance ? 'chance' : 'fate'}">
+            <div class="single-face single-back">
               <span>${chance ? 'CHANCE' : 'FATE'}</span>
               <b>${chance ? '?' : '命'}</b>
               <small>${chance ? '机会' : '命运'}</small>
-            </div>`}
+            </div>
           </div>
-          <div class="draw-owner"><i style="--player-color:${esc(p ? p.color : '#c95347')}">${esc(p ? p.emoji : '?')}</i>${esc(p ? p.name : '')}</div>
-        </div>`,
-      foot: isMine
-        ? (revealed
-          ? '<button class="btn btn-primary" type="button" data-act="cardAck">收下并执行</button>'
-          : '<button class="btn btn-primary" type="button" data-act="cardFlip">翻开卡牌</button>')
-        : '<button class="btn btn-ghost" type="button" disabled>等待对方翻开</button>'
-    });
+        </div>
+        <div class="card-overlay-foot">${foot}</div>
+      </div>`;
   }
 
   function debtModal() {
@@ -3063,6 +3111,7 @@
           <div class="deed-stat"><span>贷款本金</span><b>${money(p.loan)}</b></div>
           <div class="deed-stat"><span>救济贷（2%）</span><b>${money(p.relief || 0)}</b></div>
           <div class="deed-stat"><span>欠息</span><b class="${p.arrears ? 'red' : ''}">${money(p.arrears || 0)}</b></div>
+          <div class="deed-stat"><span>回合末预计支付</span><b class="${p.endTurnDue ? 'red' : ''}">${money(p.endTurnDue || 0)}</b></div>
           <div class="deed-stat"><span>出狱卡</span><b>${p.getOutCards || 0} 张</b></div>
           <div class="deed-stat"><span>地产 / 车站 / 公用</span><b>${typeCounts.property} / ${typeCounts.station} / ${typeCounts.utility}</b></div>
           <div class="deed-stat"><span>建筑等级</span><b>L1×${levelCounts[1]} · L2×${levelCounts[2]} · L3×${levelCounts[3]} · L4×${levelCounts[4]}</b></div>
@@ -3651,11 +3700,11 @@
       const pending = ui.state && ui.state.game ? ui.state.game.pending : null;
       if (!pending || pending.type !== 'card') return;
       ui.cardRevealId = pending.card.id;
-      const cover = $('.card-flip-cover');
-      if (cover) cover.classList.add('revealed');
+      const card = $('.single-card');
+      if (card) card.classList.add('revealed');
       sfx('card');
       setTimeout(() => {
-        const foot = $('.modal-foot [data-act="cardFlip"]');
+        const foot = $('.card-overlay-foot [data-act="cardFlip"]');
         if (foot) {
           foot.dataset.act = 'cardAck';
           foot.textContent = '收下并执行';
@@ -3670,6 +3719,10 @@
     }
     if (act === 'cardAck') {
       sendAction('game.cardAck');
+      return;
+    }
+    if (act === 'payRent') {
+      sendAction('game.payRent');
       return;
     }
     if (act === 'payDebt') {

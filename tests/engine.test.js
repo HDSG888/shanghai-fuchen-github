@@ -89,8 +89,8 @@ test('棋盘人数上限：小/中 5 人，大 6 人', () => {
   assert.equal(medium.players.length, 5);
   assert.throws(() => makeGame(6, { boardSize: 'small' }), /2 到 5/);
   assert.throws(() => makeGame(6, { boardSize: 'medium' }), /2 到 5/);
-  assert.equal(D.PLAYER_ICONS.length, 7);
-  assert.equal(new Set(D.PLAYER_ICONS.map((icon) => icon.id)).size, 7);
+  assert.equal(D.PLAYER_ICONS.length, 6);
+  assert.equal(new Set(D.PLAYER_ICONS.map((icon) => icon.id)).size, 6);
 });
 
 test('银行准备金限制在 5 万到 200 万', () => {
@@ -151,6 +151,8 @@ test('租金：成套无建筑翻倍', () => {
   player(game, 'b').position = 0;
   game.turn.playerId = 'b';
   perform(game, 'b', 'roll', {}, [1, 2]);
+  assert.equal(game.pending.type, 'rent');
+  perform(game, 'b', 'payRent');
   assert.equal(game.pending, null);
   assert.equal(player(game, 'b').cash, 15000 - 140);
   assert.equal(player(game, 'a').cash, 15000 + 140);
@@ -482,9 +484,11 @@ test('债务：抵押资产后支付', () => {
   player(game, 'a').cash = 100;
   player(game, 'a').position = 0;
   perform(game, 'a', 'roll', {}, [1, 2]);
-  assert.equal(game.phase, 'debt');
+  assert.equal(game.phase, 'rent');
   assert.equal(game.pending.amount, 140);
   assert.equal(player(game, 'a').cash, 100);
+  perform(game, 'a', 'payRent');
+  assert.equal(game.phase, 'debt');
   perform(game, 'a', 'mortgage', { index: 39 });
   assert.equal(player(game, 'a').cash, 100 + D.getMortgageValue(D.BOARD[39]));
   perform(game, 'a', 'payDebt');
@@ -500,6 +504,8 @@ test('债务中可向银行取款或借款自救', () => {
   player(game, 'a').cash = 100;
   player(game, 'a').position = 0;
   perform(game, 'a', 'roll', {}, [1, 2]);
+  assert.equal(game.phase, 'rent');
+  perform(game, 'a', 'payRent');
   assert.equal(game.phase, 'debt');
   perform(game, 'a', 'bankBorrow', { amount: 1000 });
   assert.equal(player(game, 'a').cash, 1100);
@@ -519,6 +525,8 @@ test('无力偿债：全部资产收归银行并结束对局', () => {
   player(game, 'a').cash = 100;
   player(game, 'a').position = 0;
   perform(game, 'a', 'roll', {}, [1, 2]);
+  assert.equal(game.phase, 'rent');
+  perform(game, 'a', 'payRent');
   assert.equal(game.phase, 'debt');
   perform(game, 'a', 'bankrupt');
   assert.equal(player(game, 'a').bankrupt, true);
@@ -541,6 +549,8 @@ test('破产时存款与地产收归银行，贷款核销', () => {
   player(game, 'a').loan = 500;
   player(game, 'a').position = 0;
   perform(game, 'a', 'roll', {}, [1, 2]);
+  assert.equal(game.phase, 'rent');
+  perform(game, 'a', 'payRent');
   assert.equal(game.phase, 'debt');
   perform(game, 'a', 'bankrupt');
   assert.equal(player(game, 'a').deposit, 0);
