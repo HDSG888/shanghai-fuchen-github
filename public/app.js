@@ -1,4 +1,4 @@
-﻿'use strict';
+'use strict';
 
 (function () {
   const D = window.MG_DATA;
@@ -4171,6 +4171,9 @@
         if (ui.state && ui.state.phase !== 'lobby') applyBoardScale();
       });
     }
+    document.addEventListener('visibilitychange', () => {
+      document.documentElement.classList.toggle('motion-paused', document.hidden);
+    });
     document.addEventListener('fullscreenchange', () => {
       if (ui.state && ui.state.phase !== 'lobby') {
         renderFocusBar();
@@ -4238,6 +4241,7 @@
 
   init();
 })();
+
 
 
 
