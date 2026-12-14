@@ -65,7 +65,13 @@
     highContrast: false,
     clockOffset: 0,
     logFilter: [],
-    logFilterOpen: false
+    logFilterOpen: false,
+    lastPositions: null,
+    motionLock: false,
+    motionPlayerId: null,
+    motionTimer: null,
+    motionLayer: null,
+    hiddenTokens: new Set()
   };
 
   let eventSource = null;
@@ -439,6 +445,9 @@
       tone(250, 0.04, 'square', 0.018, 0.02);
       tone(320, 0.04, 'square', 0.016, 0.09);
       tone(210, 0.05, 'square', 0.018, 0.17);
+    } else if (name === 'step') {
+      tone(520, 0.022, 'sine', 0.006);
+      tone(780, 0.018, 'triangle', 0.003, 0.008);
     } else if (name === 'coin' || name === 'rent') {
       tone(1046, 0.06, 'sine', 0.02);
       tone(1568, 0.09, 'sine', 0.016, 0.045);
@@ -626,6 +635,194 @@
     }
   }
 
+  function snapshotPositions(state) {
+    const map = {};
+    if (state && state.game && state.players) {
+      state.players.forEach((p) => {
+        if (!p.bankrupt) map[p.id] = p.position;
+      });
+    }
+    return map;
+  }
+
+  function samePositions(a, b) {
+    if (!a || !b) return false;
+    const keys = Object.keys(a);
+    if (keys.length !== Object.keys(b).length) return false;
+    return keys.every((key) => a[key] === b[key]);
+  }
+
+  function planMovement(prev, next) {
+    if (!prev || !prev.game || !next || !next.game) return null;
+    const fromMap = ui.lastPositions || snapshotPositions(prev);
+    const candidates = next.players.filter((p) => (
+      !p.bankrupt &&
+      fromMap[p.id] != null &&
+      fromMap[p.id] !== p.position
+    ));
+    if (!candidates.length) return null;
+    const player = candidates.find((p) => p.id === next.game.turn.playerId) || candidates[0];
+    const from = fromMap[player.id];
+    const to = player.position;
+    const total = next.boardLength || BOARD.length;
+    const steps = (to - from + total) % total;
+    if (!steps) return null;
+    const dice = next.game.lastDice || [0, 0];
+    const diceSum = (Number(dice[0]) || 0) + (Number(dice[1]) || 0);
+    const walk = steps <= 12 && diceSum === steps && !player.inJail;
+    return {
+      playerId: player.id,
+      from,
+      to,
+      steps,
+      walk,
+      color: player.color,
+      emoji: player.emoji,
+      name: player.name
+    };
+  }
+
+  function tileCenter(index, board, boardRect) {
+    const el = board.querySelector(`[data-index="${index}"]`);
+    if (!el) return null;
+    const rect = el.getBoundingClientRect();
+    return {
+      x: rect.left - boardRect.left + rect.width / 2,
+      y: rect.top - boardRect.top + rect.height / 2,
+      w: rect.width,
+      h: rect.height
+    };
+  }
+
+  function finishMotion() {
+    if (ui.motionTimer) {
+      clearTimeout(ui.motionTimer);
+      ui.motionTimer = null;
+    }
+    if (ui.motionLayer) {
+      ui.motionLayer.remove();
+      ui.motionLayer = null;
+    }
+    ui.hiddenTokens.clear();
+    ui.motionLock = false;
+    ui.motionPlayerId = null;
+    if (ui.state && ui.state.game && ui.state.phase !== 'lobby') {
+      renderBoardArea();
+      renderModals();
+    }
+  }
+
+  function completeMotion(move) {
+    if (ui.motionLayer) {
+      ui.motionLayer.remove();
+      ui.motionLayer = null;
+    }
+    clearTimeout(ui.motionTimer);
+    ui.hiddenTokens.clear();
+    renderBoardArea();
+    showArrivalRing(move.to);
+    ui.motionTimer = setTimeout(() => {
+      ui.motionLock = false;
+      ui.motionPlayerId = null;
+      if (ui.state && ui.state.phase !== 'lobby') {
+        renderBoardArea();
+        renderModals();
+      }
+    }, 430);
+  }
+
+  function showArrivalRing(index) {
+    const board = $('#board');
+    if (!board) return;
+    const boardRect = board.getBoundingClientRect();
+    const center = tileCenter(index, board, boardRect);
+    if (!center) return;
+    const ring = document.createElement('div');
+    ring.className = 'arrival-ring';
+    ring.style.left = `${center.x}px`;
+    ring.style.top = `${center.y}px`;
+    ring.style.width = `${Math.max(18, center.w * 0.92)}px`;
+    ring.style.height = `${Math.max(18, center.h * 0.92)}px`;
+    board.appendChild(ring);
+    setTimeout(() => ring.remove(), 620);
+  }
+
+  function runMovement(move) {
+    if (!ui.state || !ui.state.game || !ui.motionLock) {
+      finishMotion();
+      return;
+    }
+    const board = $('#board');
+    if (!board) {
+      finishMotion();
+      return;
+    }
+    const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const total = ui.state.boardLength || BOARD.length;
+    const points = [];
+    for (let i = 0; i <= move.steps; i += 1) {
+      const point = tileCenter((move.from + i) % total, board, board.getBoundingClientRect());
+      if (point) points.push(point);
+    }
+    if (reduced || points.length < move.steps + 1 || !move.walk) {
+      completeMotion(move);
+      return;
+    }
+
+    const boardRect = board.getBoundingClientRect();
+    const layer = document.createElement('div');
+    layer.className = 'moving-layer';
+    const group = document.createElement('div');
+    group.className = 'moving-group';
+    const frame = document.createElement('div');
+    frame.className = 'moving-frame';
+    frame.style.width = `${points[0].w}px`;
+    frame.style.height = `${points[0].h}px`;
+    const token = document.createElement('div');
+    token.className = 'moving-token';
+    token.style.setProperty('--token-color', move.color);
+    token.textContent = move.emoji;
+    group.appendChild(frame);
+    group.appendChild(token);
+    layer.appendChild(group);
+    board.appendChild(layer);
+    ui.motionLayer = layer;
+
+    const per = move.steps > 8 ? 58 : 78;
+    const totalTime = per * move.steps;
+    const started = performance.now();
+    let lastSegment = -1;
+    const place = (point) => {
+      group.style.transform = `translate3d(${point.x}px, ${point.y}px, 0)`;
+    };
+    place(points[0]);
+    const tick = (now) => {
+      if (!ui.motionLock || !ui.motionLayer) return;
+      const elapsed = now - started;
+      if (elapsed >= totalTime) {
+        const last = points[points.length - 1];
+        place(last);
+        completeMotion(move);
+        return;
+      }
+      const segment = Math.min(move.steps - 1, Math.floor(elapsed / per));
+      const local = (elapsed - segment * per) / per;
+      const a = points[segment];
+      const b = points[segment + 1];
+      if (!a || !b) {
+        completeMotion(move);
+        return;
+      }
+      place({ x: a.x + (b.x - a.x) * local, y: a.y + (b.y - a.y) * local });
+      if (segment !== lastSegment) {
+        lastSegment = segment;
+        sfx('step');
+      }
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  }
+
   function applyState(next, source) {
     if (!next) return;
     if (next.players && ui.meId && !next.players.some((p) => p.id === ui.meId)) {
@@ -633,7 +830,34 @@
       return;
     }
     const prev = ui.state;
+    if (ui.motionLock) {
+      const nextPositions = snapshotPositions(next);
+      const sameRoll = prev && prev.game && next.game &&
+        prev.game.lastRollSeq === next.game.lastRollSeq;
+      if (sameRoll && samePositions(ui.lastPositions, nextPositions)) {
+        // The action response and the SSE broadcast carry the same state;
+        // keep the movement running instead of snapping on the duplicate.
+        ui.state = next;
+        return;
+      }
+      finishMotion();
+    }
+    const sameRoom = Boolean(prev && next && prev.code === next.code);
+    const plannedMotion = ui.lastPositions && sameRoom ? planMovement(prev, next) : null;
+    if (!sameRoom) ui.lastPositions = null;
     ui.state = next;
+    ui.lastPositions = snapshotPositions(next);
+    if (plannedMotion) {
+      ui.motionLock = true;
+      ui.motionPlayerId = plannedMotion.playerId;
+      ui.hiddenTokens.add(plannedMotion.playerId);
+      const modalRoot = $('#modalRoot');
+      if (modalRoot) {
+        modalRoot.innerHTML = '';
+        modalRoot.dataset.sig = '';
+        ui.modalSig = '';
+      }
+    }
 
     if (next.phase === 'playing' && (!prev || prev.phase === 'lobby')) {
       ui.tab = 'log';
@@ -680,6 +904,17 @@
     }
     playStateSounds(prev, next);
     render();
+    if (plannedMotion) {
+      clearTimeout(ui.motionTimer);
+      ui.motionTimer = setTimeout(() => {
+        try {
+          runMovement(plannedMotion);
+        } catch (err) {
+          console.error(err);
+          finishMotion();
+        }
+      }, ui.rolling ? 520 : 40);
+    }
   }
 
   async function sendAction(action, payload) {
@@ -715,8 +950,13 @@
 
   function leaveLocal(message) {
     clearSession();
+    if (ui.motionLock) finishMotion();
     ui.state = null;
     ui.meId = null;
+    ui.lastPositions = null;
+    ui.motionLock = false;
+    ui.motionPlayerId = null;
+    ui.hiddenTokens.clear();
     ui.manualModal = null;
     ui.modalSig = '';
     ui.gameoverDismissed = false;
@@ -1240,7 +1480,7 @@
       const playersHere = s.players.filter((p) => p.position === tile.i && !p.bankrupt);
       const side = boardSide;
       const isCorner = tile.i % side === 0;
-      const isCurrent = current && current.position === tile.i && g.phase !== 'ended';
+      const isCurrent = current && current.position === tile.i && g.phase !== 'ended' && !ui.motionLock;
       const classes = [
         'tile',
         isCorner ? 'corner' : '',
@@ -1257,8 +1497,9 @@
         : '';
       const houses = renderHouses(prop, tile);
       const mortgage = prop && prop.mortgaged ? '<span class="mortgage-tag">押</span>' : '';
-      const tokens = playersHere.length
-        ? `<span class="token-row">${playersHere.map((p) => `<i class="board-token ${p.id === g.turn.playerId && g.phase !== 'ended' ? 'active' : ''}" style="--token-color:${esc(p.color)}" title="${esc(p.name)} · 位于「${esc(tile.name)}」">${esc(p.emoji)}</i>`).join('')}</span>`
+      const visibleHere = playersHere.filter((p) => !ui.hiddenTokens.has(p.id));
+      const tokens = visibleHere.length
+        ? `<span class="token-row">${visibleHere.map((p) => `<i class="board-token ${p.id === g.turn.playerId && g.phase !== 'ended' ? 'active' : ''}" style="--token-color:${esc(p.color)}" title="${esc(p.name)} · 位于「${esc(tile.name)}」">${esc(p.emoji)}</i>`).join('')}</span>`
         : '';
       const ownerBadge = owner
         ? `<span class="owner-badge" style="--owner-color:${esc(owner.color)}" title="业主：${esc(owner.name)}">${esc(owner.emoji)}</span>`
@@ -1955,6 +2196,7 @@
   }
 
   function renderModals() {
+    if (ui.motionLock) return;
     const root = $('#modalRoot');
     if (!ui.state) {
       if (ui.manualModal && ui.manualModal.type === 'help') {
@@ -3011,6 +3253,7 @@
       closeManualModal();
       return;
     }
+    if (ui.motionLock && !['theme', 'themeChoice', 'closeTheme', 'contrast', 'language', 'languagePick', 'languageStress', 'languageConfirm', 'languageCancel', 'help', 'closeModal'].includes(act)) return;
     if (ui.busy && !['copyInvite', 'copyCode', 'sound', 'tab', 'tradeTarget', 'help', 'showResult', 'theme', 'themeChoice', 'closeTheme', 'contrast', 'language', 'languagePick', 'languageStress', 'languageConfirm', 'languageCancel'].includes(act)) return;
 
     if (act === 'theme') {
