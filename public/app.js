@@ -1,4 +1,4 @@
-﻿'use strict';
+'use strict';
 
 (function () {
   const D = window.MG_DATA;
@@ -71,7 +71,9 @@
     motionPlayerId: null,
     motionTimer: null,
     motionLayer: null,
-    hiddenTokens: new Set()
+    hiddenTokens: new Set(),
+    cardRevealId: null,
+    cardPendingId: null
   };
 
   let eventSource = null;
@@ -879,6 +881,13 @@
     if (!sameRoom) ui.lastPositions = null;
     ui.state = next;
     ui.lastPositions = snapshotPositions(next);
+    const pendingCard = next.game && next.game.pending && next.game.pending.type === 'card'
+      ? next.game.pending.card.id
+      : null;
+    if (pendingCard !== ui.cardPendingId) {
+      ui.cardPendingId = pendingCard;
+      ui.cardRevealId = null;
+    }
     if (plannedMotion) {
       ui.motionLock = true;
       ui.motionPlayerId = plannedMotion.playerId;
@@ -1551,12 +1560,13 @@
         ? `<span class="owner-badge" style="--owner-color:${esc(owner.color)}" title="业主：${esc(owner.name)}">${esc(owner.emoji)}</span>`
         : '';
       const ownerFlag = owner ? '<i class="owner-flag" title="有主地产"></i>' : '';
+      const ownerStripe = owner ? `<i class="owner-stripe" style="--owner-color:${esc(owner.color)}"></i>` : '';
       return `
         <div class="${classes}" style="grid-row:${pos.row};grid-column:${pos.col};--tile-color:${esc(tile.color || '#8a5a3b')};--owner-color:${esc(ownerColor)}"
           role="button" tabindex="0" data-act="tile" data-index="${tile.i}" aria-label="${esc(tileAria(tile, prop, owner))}">
           ${band}
           ${tileContent(tile, prop, owner)}
-          ${ownerFlag}${mortgage}${houses}${tokens}${ownerBadge}
+          ${ownerStripe}${ownerFlag}${mortgage}${houses}${tokens}${ownerBadge}
         </div>`;
     }).join('');
 
@@ -1689,7 +1699,8 @@
       } else if (g.phase === 'card' && g.pending) {
         actionKicker = 'DRAW A CARD';
         actionText = `你抽到了「<strong>${esc(g.pending.card.title)}</strong>」，翻开后立即生效。`;
-        buttons.push('<button class="btn btn-primary" type="button" data-act="cardAck">翻开并执行</button>');
+        const cardOpen = ui.cardRevealId === g.pending.card.id;
+        buttons.push(`<button class="btn btn-primary" type="button" data-act="${cardOpen ? 'cardAck' : 'cardFlip'}">${cardOpen ? '收下并执行' : '翻开卡牌'}</button>`);
       } else if (g.phase === 'debt' && g.pending) {
         actionKicker = 'SETTLE DEBT';
         actionText = `你需要支付 <strong>${money(g.pending.amount)}</strong>，现金 ${money(me().cash)}。可抵押或出售资产。`;
@@ -2505,6 +2516,7 @@
     const localizedCard = window.DSH_I18N ? window.DSH_I18N.card(card.id) : null;
     const cardTitle = localizedCard ? localizedCard.title : card.title;
     const cardText = localizedCard ? localizedCard.text : card.text;
+    const revealed = ui.cardRevealId === card.id;
     return modalShell({
       eyebrow: chance ? 'CHANCE' : 'FATE',
       title: chance ? '机会卡' : '命运卡',
@@ -2520,18 +2532,21 @@
               <div class="draw-title">${esc(cardTitle)}</div>
               <p class="draw-text">${esc(cardText)}</p>
             </div>
-            <span class="draw-wait">${isMine ? '翻开后立即执行' : '等待对方翻开'}</span>
+            <span class="draw-wait">${isMine ? (revealed ? '翻开后立即执行' : '点击翻开，看看抽到了什么') : '等待对方翻开'}</span>
+            ${revealed ? '' : `
             <div class="card-flip-cover ${chance ? 'chance' : 'fate'}">
               <span>${chance ? 'CHANCE' : 'FATE'}</span>
               <b>${chance ? '?' : '命'}</b>
               <small>${chance ? '机会' : '命运'}</small>
-            </div>
+            </div>`}
           </div>
           <div class="draw-owner"><i style="--player-color:${esc(p ? p.color : '#c95347')}">${esc(p ? p.emoji : '?')}</i>${esc(p ? p.name : '')}</div>
         </div>`,
       foot: isMine
-        ? '<button class="btn btn-primary" type="button" data-act="cardAck">收下并执行</button>'
-        : '<button class="btn btn-ghost" type="button" disabled>等待对方执行</button>'
+        ? (revealed
+          ? '<button class="btn btn-primary" type="button" data-act="cardAck">收下并执行</button>'
+          : '<button class="btn btn-primary" type="button" data-act="cardFlip">翻开卡牌</button>')
+        : '<button class="btn btn-ghost" type="button" disabled>等待对方翻开</button>'
     });
   }
 
@@ -3630,6 +3645,27 @@
     if (act === 'skipUpgrade') {
       sfx('click');
       sendAction('game.skipUpgrade');
+      return;
+    }
+    if (act === 'cardFlip') {
+      const pending = ui.state && ui.state.game ? ui.state.game.pending : null;
+      if (!pending || pending.type !== 'card') return;
+      ui.cardRevealId = pending.card.id;
+      const cover = $('.card-flip-cover');
+      if (cover) cover.classList.add('revealed');
+      sfx('card');
+      setTimeout(() => {
+        const foot = $('.modal-foot [data-act="cardFlip"]');
+        if (foot) {
+          foot.dataset.act = 'cardAck';
+          foot.textContent = '收下并执行';
+        }
+        const center = $('.center-action [data-act="cardFlip"]');
+        if (center) {
+          center.dataset.act = 'cardAck';
+          center.textContent = '收下并执行';
+        }
+      }, 720);
       return;
     }
     if (act === 'cardAck') {
