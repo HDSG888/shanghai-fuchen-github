@@ -49,6 +49,7 @@ const DEFAULT_SETTINGS = Object.freeze({
   roundLimit: 30,
   turnSeconds: 0,
   boardSize: 'large',
+  buildRule: 'landing',
   bankReserve: 1000000
 });
 
@@ -67,6 +68,9 @@ function normalizeSettings(raw) {
   const boardSize = ['small', 'medium', 'large'].includes(src.boardSize)
     ? src.boardSize
     : DEFAULT_SETTINGS.boardSize;
+  const buildRule = ['balanced', 'landing'].includes(src.buildRule)
+    ? src.buildRule
+    : DEFAULT_SETTINGS.buildRule;
   const preset = BOARD_PRESETS[boardSize];
   const rawBank = Number(src.bankReserve);
   const bankReserve = Math.min(
@@ -76,7 +80,7 @@ function normalizeSettings(raw) {
       Math.round((Number.isFinite(rawBank) ? rawBank : preset.bankReserve) / BANK_RESERVE_STEP) * BANK_RESERVE_STEP
     )
   );
-  return { startingCash, winMode, roundLimit, turnSeconds, boardSize, bankReserve };
+  return { startingCash, winMode, roundLimit, turnSeconds, boardSize, buildRule, bankReserve };
 }
 
 function activePlayers(game) {
@@ -165,6 +169,8 @@ function createGame(options, rng) {
       doubleCount: 0,
       hasRolled: false,
       extraRoll: false,
+      landingUpgradeOffered: false,
+      manualBuildUsed: false,
       startedAt: Date.now()
     },
     lastDice: [0, 0],
@@ -348,7 +354,7 @@ function canBuildProperty(game, player, tile) {
     .map((t) => game.properties[t.i])
     .filter((p) => p.ownerId === player.id);
   const minOwnedLevel = Math.min(...ownedGroup.map((p) => p.level));
-  if (ownedGroup.length > 1 && prop.level > minOwnedLevel) {
+  if (game.settings.buildRule !== 'landing' && ownedGroup.length > 1 && prop.level > minOwnedLevel) {
     return { ok: false, reason: '同组已拥有地产需要均衡建造，请先升级等级较低的地产。' };
   }
   const cost = getBuildCost(tile);
@@ -552,6 +558,34 @@ function resolveLanding(game, player, options) {
     }
     if (prop.ownerId === player.id) {
       if (tile.type === 'property' && !prop.mortgaged && prop.level < MAX_LEVEL) {
+        if (game.settings.buildRule === 'landing') {
+          if (game.turn.landingUpgradeOffered) {
+            addLog(game, 'info', `${player.name} 本回合已经使用过落地升级，再次回到「${tile.name}」。`);
+            return;
+          }
+          const check = canBuildProperty(game, player, tile);
+          if (check.ok) {
+            const affordable = Math.floor(player.cash / check.cost);
+            const levelsAvailable = Math.min(2, MAX_LEVEL - prop.level, affordable);
+            if (levelsAvailable > 0) {
+              game.pending = {
+                type: 'upgrade',
+                playerId: player.id,
+                tileIndex: tile.i,
+                cost: check.cost,
+                nextLevel: prop.level + 1,
+                levelsAvailable,
+                landing: true
+              };
+              game.phase = 'upgrade';
+              game.turn.landingUpgradeOffered = true;
+              addLog(game, 'build', `${player.name} 回到自己的「${tile.name}」，可以升 1–${levelsAvailable} 级。`);
+              return;
+            }
+          }
+          addLog(game, 'info', `${player.name} 回到「${tile.name}」，当前无法升级。`);
+          return;
+        }
         const check = canBuildProperty(game, player, tile);
         if (check.ok) {
           game.pending = {
@@ -829,6 +863,8 @@ function advanceTurn(game) {
     doubleCount: 0,
     hasRolled: false,
     extraRoll: false,
+    landingUpgradeOffered: false,
+    manualBuildUsed: false,
     startedAt: Date.now()
   };
   game.pending = null;
@@ -1381,7 +1417,20 @@ function endTurnAction(game, playerId) {
 
 function buildAction(game, playerId, index) {
   const player = requireCurrent(game, playerId);
-  if (!['awaitRoll', 'awaitEnd'].includes(game.phase)) fail('当前无法建造。', 'BAD_PHASE');
+  const landingMode = game.settings.buildRule === 'landing';
+  if (landingMode) {
+    if (game.phase !== 'awaitEnd' || !game.turn.hasRolled || game.turn.extraRoll) {
+      fail('落地建造规则下，必须在掷骰并完成移动后才能手动升级。', 'BAD_PHASE');
+    }
+    if (game.turn.landingUpgradeOffered) {
+      fail('本回合已经触发落地升级，不能在其他地产手动升级。', 'LANDING_BUILD_USED');
+    }
+    if (game.turn.manualBuildUsed) {
+      fail('本回合已经手动升级过一次。', 'MANUAL_BUILD_USED');
+    }
+  } else if (!['awaitRoll', 'awaitEnd'].includes(game.phase)) {
+    fail('当前无法建造。', 'BAD_PHASE');
+  }
   requireNoDecision(game);
   const tile = game.board[index];
   const check = canBuildProperty(game, player, tile);
@@ -1391,10 +1440,11 @@ function buildAction(game, playerId, index) {
   game.bank.reserve += check.cost;
   prop.level += 1;
   player.stats.built += 1;
+  if (landingMode) game.turn.manualBuildUsed = true;
   addLog(game, 'build', `${player.name} 在「${tile.name}」建造${LEVEL_NAMES[prop.level]}，花费 ${formatMoney(check.cost)}。`);
 }
 
-function upgradeAction(game, playerId) {
+function upgradeAction(game, playerId, payload) {
   const player = requireCurrent(game, playerId);
   if (!game.pending || game.pending.type !== 'upgrade') fail('当前没有可加盖的地产。', 'NO_UPGRADE');
   if (game.pending.playerId !== playerId) fail('这次加盖不属于你。', 'NOT_YOUR_UPGRADE');
@@ -1402,12 +1452,22 @@ function upgradeAction(game, playerId) {
   const check = canBuildProperty(game, player, tile);
   if (!check.ok) fail(check.reason, 'BUILD_DENIED');
   const prop = game.properties[tile.i];
-  player.cash -= check.cost;
-  game.bank.reserve += check.cost;
-  prop.level += 1;
-  player.stats.built += 1;
+  const isLanding = game.pending.landing === true;
+  const levelsAvailable = isLanding ? Math.max(1, game.pending.levelsAvailable || 1) : 1;
+  const requested = Number(payload && payload.levels) === 2 ? 2 : 1;
+  const levels = Math.max(1, Math.min(levelsAvailable, requested, MAX_LEVEL - prop.level, Math.floor(player.cash / check.cost)));
+  const total = check.cost * levels;
+  if (total <= 0 || player.cash < total) fail('现金不足，无法升级。', 'NO_MONEY');
+  player.cash -= total;
+  game.bank.reserve += total;
+  prop.level += levels;
+  player.stats.built += levels;
+  if (isLanding) {
+    game.turn.landingUpgradeOffered = true;
+    game.turn.manualBuildUsed = true;
+  }
   game.pending = null;
-  addLog(game, 'build', `${player.name} 在「${tile.name}」加盖${LEVEL_NAMES[prop.level]}，花费 ${formatMoney(check.cost)}，当前租金 ${formatMoney(calcRent(game, tile, player, {}))}。`);
+  addLog(game, 'build', `${player.name} 在「${tile.name}」加盖${levels}级至${LEVEL_NAMES[prop.level]}，花费 ${formatMoney(total)}，当前租金 ${formatMoney(calcRent(game, tile, player, {}))}。`);
   finishAction(game);
   checkActive(game);
 }
@@ -1417,7 +1477,9 @@ function skipUpgradeAction(game, playerId) {
   if (!game.pending || game.pending.type !== 'upgrade') fail('当前没有可加盖的地产。', 'NO_UPGRADE');
   if (game.pending.playerId !== playerId) fail('这次加盖不属于你。', 'NOT_YOUR_UPGRADE');
   const tile = game.board[game.pending.tileIndex];
+  const wasLanding = game.pending.landing === true;
   game.pending = null;
+  if (wasLanding) game.turn.manualBuildUsed = true;
   addLog(game, 'info', `${player.name} 暂不开发「${tile.name}」。`);
   finishAction(game);
 }
@@ -1779,7 +1841,7 @@ function perform(game, playerId, action, payload, rng) {
     case 'redeem':
       return redeemAction(game, playerId, Number(data.index));
     case 'upgrade':
-      return upgradeAction(game, playerId);
+      return upgradeAction(game, playerId, data);
     case 'skipUpgrade':
       return skipUpgradeAction(game, playerId);
     case 'bankDeposit':

@@ -15,7 +15,7 @@ function makeGame(count, settings) {
     color: colors[i],
     emoji: '●'
   }));
-  return Engine.createGame({ players, settings: settings || {} }, () => 0.5);
+  return Engine.createGame({ players, settings: { buildRule: 'balanced', ...(settings || {}) } }, () => 0.5);
 }
 
 function dice(values) {
@@ -184,6 +184,40 @@ test('建筑升级、均衡建造与抵押限制', () => {
   perform(game, 'a', 'redeem', { index: 1 });
   assert.equal(game.properties[1].mortgaged, false);
   assert.equal(player(game, 'a').cash, before + D.getMortgageValue(D.BOARD[1]) - D.getRedeemCost(D.BOARD[1]));
+});
+
+test('落地建造：踩中自己的地可以一次升两级', () => {
+  const game = makeGame(2, { buildRule: 'landing' });
+  game.properties[2].ownerId = 'a';
+  player(game, 'a').position = 0;
+  perform(game, 'a', 'roll', {}, [1, 1]);
+  assert.equal(game.pending.type, 'upgrade');
+  assert.equal(game.pending.levelsAvailable, 2);
+  perform(game, 'a', 'upgrade', { levels: 2 });
+  assert.equal(game.properties[2].level, 2);
+});
+
+test('落地建造：没踩中自己的地时每回合可手动升一级', () => {
+  const game = makeGame(2, { buildRule: 'landing' });
+  game.properties[1].ownerId = 'a';
+  game.phase = 'awaitEnd';
+  game.turn.hasRolled = true;
+  game.turn.landingUpgradeOffered = false;
+  perform(game, 'a', 'build', { index: 1 });
+  assert.equal(game.properties[1].level, 1);
+  assert.throws(() => perform(game, 'a', 'build', { index: 1 }), /手动升级/);
+});
+
+test('落地建造：放弃落地升级后不能再手动升级', () => {
+  const game = makeGame(2, { buildRule: 'landing' });
+  game.properties[1].ownerId = 'a';
+  game.properties[2].ownerId = 'a';
+  player(game, 'a').position = 0;
+  perform(game, 'a', 'roll', {}, [1, 1]);
+  assert.equal(game.pending.type, 'upgrade');
+  game.turn.extraRoll = false;
+  perform(game, 'a', 'skipUpgrade');
+  assert.throws(() => perform(game, 'a', 'build', { index: 1 }), /落地升级|手动升级/);
 });
 
 test('无需集齐同色街区即可加盖，落地可触发加盖', () => {

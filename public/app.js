@@ -1380,6 +1380,11 @@
           <label>初始资金</label>
           ${settingOptions('startingCash', [12000, 15000, 20000, 30000], settings.startingCash, ['1.2 万', '1.5 万', '2 万', '3 万'], false)}
         </div>
+        <div class="settings-row">
+          <label>建造规则 <span class="setting-range">落地建造为推荐规则</span></label>
+          ${settingOptions('buildRule', ['landing', 'balanced'], settings.buildRule, ['落地建造（推荐）', '均衡建造'], false)}
+          <p class="setting-hint">落地建造：踩中自己的可升级地产可升 1–2 级；本回合没踩中时，回合末可手动升任意一处 1 级；不要求同组均衡。</p>
+        </div>
         ${bankRow}
         <div class="settings-row">
           <label>每回合限时</label>
@@ -1398,6 +1403,7 @@
       : `
         <div class="settings-row"><label>棋盘尺寸</label><div class="lobby-static">${activePreset.name} · ${activePreset.tiles} 格 · ${activePreset.cityCount} 城 · 机会 ${activePreset.chanceCount} / 命运 ${activePreset.fateCount} · 最多 ${activePreset.maxPlayers} 人（建议 ${activePreset.recommended}）</div></div>
         <div class="settings-row"><label>初始资金</label><div class="lobby-static">${money(settings.startingCash)}</div></div>
+        <div class="settings-row"><label>建造规则</label><div class="lobby-static">${settings.buildRule === 'balanced' ? '均衡建造' : '落地建造（推荐）'}</div></div>
         <div class="settings-row"><label>每回合限时</label><div class="lobby-static">${settings.turnSeconds ? `${settings.turnSeconds} 秒` : '不限时'}</div></div>
         ${bankRow}
         <div class="settings-row"><label>胜利条件</label><div class="lobby-static">${settings.winMode === 'rounds' ? `限定 ${settings.roundLimit} 轮，资产最高者胜` : '最后未破产者获胜'}</div></div>
@@ -1717,10 +1723,18 @@
         buttons.push('<button class="btn btn-ghost" type="button" data-act="decline">放弃并拍卖</button>');
       } else if (g.phase === 'upgrade' && g.pending) {
         const tile = BOARD[g.pending.tileIndex];
+        const levelsAvailable = g.pending.levelsAvailable || 1;
         const nextRent = tile.rent * RENT_MULTIPLIERS[g.pending.nextLevel];
         actionKicker = 'DEVELOP YOUR BLOCK';
-        actionText = `你回到自己的「<strong>${esc(tile.name)}</strong>」，可以花费 ${money(g.pending.cost)} 加盖${LEVEL_NAMES[g.pending.nextLevel]}，租金将升至 ${money(nextRent)}。`;
-        buttons.push(`<button class="btn btn-primary" type="button" data-act="upgrade" ${me().cash < g.pending.cost ? 'disabled' : ''}>加盖 ${money(g.pending.cost)}</button>`);
+        actionText = levelsAvailable > 1
+          ? `你回到自己的「<strong>${esc(tile.name)}</strong>」，本回合可升 1–${levelsAvailable} 级；每级 ${money(g.pending.cost)}。`
+          : `你回到自己的「<strong>${esc(tile.name)}</strong>」，可以花费 ${money(g.pending.cost)} 加盖${LEVEL_NAMES[g.pending.nextLevel]}，租金将升至 ${money(nextRent)}。`;
+        const oneCost = g.pending.cost;
+        const twoCost = g.pending.cost * 2;
+        buttons.push(`<button class="btn btn-primary" type="button" data-act="upgrade" data-levels="1" ${me().cash < oneCost ? 'disabled' : ''}>升 1 级 ${money(oneCost)}</button>`);
+        if (levelsAvailable > 1) {
+          buttons.push(`<button class="btn btn-primary" type="button" data-act="upgrade" data-levels="2" ${me().cash < twoCost ? 'disabled' : ''}>升 2 级 ${money(twoCost)}</button>`);
+        }
         buttons.push('<button class="btn btn-ghost" type="button" data-act="skipUpgrade">暂不开发</button>');
       } else if (g.phase === 'card' && g.pending) {
         actionKicker = 'DRAW A CARD';
@@ -1767,8 +1781,18 @@
         }
       } else if (g.phase === 'awaitEnd') {
         actionKicker = 'END TURN';
-        actionText = g.turn.extraRoll ? '你还有一次双骰奖励，也可以结束回合。' : '本回合行动结束。可以整理资产或发起交易，然后结束回合。';
+        const canManualBuild = g.settings.buildRule === 'landing' &&
+          g.turn.hasRolled &&
+          !g.turn.extraRoll &&
+          !g.turn.landingUpgradeOffered &&
+          !g.turn.manualBuildUsed;
+        actionText = g.turn.extraRoll
+          ? '你还有一次双骰奖励，也可以结束回合。'
+          : canManualBuild
+            ? '本回合没有触发落地升级，可以手动任选一处地产升 1 级。'
+            : '本回合行动结束。可以整理资产或发起交易，然后结束回合。';
         if (g.turn.extraRoll) buttons.push('<button class="btn btn-ghost" type="button" data-act="roll">再掷一次</button>');
+        if (canManualBuild) buttons.push('<button class="btn btn-ghost" type="button" data-act="tab" data-tab="assets">选择地产升级</button>');
         buttons.push('<button class="btn btn-primary" type="button" data-act="endTurn">结束回合</button>');
         if (g.trade) buttons.push('<button class="btn btn-ghost" type="button" data-act="tab" data-tab="trade">查看交易</button>');
         else buttons.push('<button class="btn btn-ghost" type="button" data-act="openTrade">发起交易</button>');
@@ -2509,12 +2533,16 @@
     const prop = g.properties[tile.i];
     const owner = playerById(prop.ownerId);
     const currentRent = owner ? rentFor(tile, prop, owner) : 0;
+    const levelsAvailable = pending.levelsAvailable || 1;
     const nextRent = tile.rent * RENT_MULTIPLIERS[pending.nextLevel];
+    const maxNextLevel = Math.min(4, prop.level + levelsAvailable);
+    const maxRent = tile.rent * RENT_MULTIPLIERS[maxNextLevel];
     const canPay = me().cash >= pending.cost;
+    const canPay2 = levelsAvailable > 1 && me().cash >= pending.cost * 2;
     return modalShell({
       eyebrow: 'DEVELOPMENT',
       title: '回到自己的街区',
-      sub: `「${esc(tile.name)}」· ${esc(LEVEL_NAMES[prop.level])} → ${esc(LEVEL_NAMES[pending.nextLevel])}`,
+      sub: `「${esc(tile.name)}」· ${esc(LEVEL_NAMES[prop.level])} → ${esc(LEVEL_NAMES[maxNextLevel])}`,
       dismissible: false,
       body: `
         ${deedBanner(tile, prop, owner, true)}
@@ -2526,19 +2554,20 @@
           </div>
           <div class="upgrade-arrow">→</div>
           <div class="upgrade-step next">
-            <span>加盖后</span>
-            <b>${esc(LEVEL_NAMES[pending.nextLevel])}</b>
-            <small>租金 ${money(nextRent)}</small>
+            <span>${levelsAvailable > 1 ? '最高可到' : '加盖后'}</span>
+            <b>${esc(LEVEL_NAMES[maxNextLevel])}</b>
+            <small>租金 ${money(maxRent)}</small>
           </div>
         </div>
         <div class="money-row">
-          <div><div class="label">加盖费用</div><div class="value">${money(pending.cost)}</div></div>
+          <div><div class="label">每级费用</div><div class="value">${money(pending.cost)}</div></div>
           <div style="text-align:right"><div class="label">你的现金</div><div class="value ${canPay ? '' : 'danger'}">${money(me().cash)}</div></div>
         </div>
-        <p class="modal-note">加盖后，其他玩家经过这里要支付更高的租金。每处地产最高可升级至「庄园」。</p>
+        <p class="modal-note">${pending.landing ? `落地建造规则下，本回合可升 1–${levelsAvailable} 级；` : ''}升级后其他玩家经过这里要支付更高租金。</p>
       `,
       foot: `
-        <button class="btn btn-primary" type="button" data-act="upgrade" ${canPay ? '' : 'disabled'}>加盖 ${money(pending.cost)}</button>
+        <button class="btn btn-primary" type="button" data-act="upgrade" data-levels="1" ${canPay ? '' : 'disabled'}>${pending.landing ? '升 1 级' : '加盖'} ${money(pending.cost)}</button>
+        ${levelsAvailable > 1 ? `<button class="btn btn-primary" type="button" data-act="upgrade" data-levels="2" ${canPay2 ? '' : 'disabled'}>升 2 级 ${money(pending.cost * 2)}</button>` : ''}
         <button class="btn btn-ghost" type="button" data-act="skipUpgrade">暂不开发</button>`
     });
   }
@@ -2870,7 +2899,15 @@
     const ownerColor = owner ? owner.color : 'transparent';
     const isMine = owner && owner.id === ui.meId;
     const canManage = isMine && g.turn.playerId === ui.meId && ['awaitRoll', 'awaitEnd', 'debt'].includes(g.phase);
-    const canBuildHere = ['awaitRoll', 'awaitEnd'].includes(g.phase) && !g.pending && !g.auction;
+    const landingBuild = g.settings.buildRule === 'landing';
+    const manualBuildOpen = !landingBuild || (
+      g.phase === 'awaitEnd' &&
+      g.turn.hasRolled &&
+      !g.turn.landingUpgradeOffered &&
+      !g.turn.manualBuildUsed
+    );
+    const canActHere = ['awaitRoll', 'awaitEnd'].includes(g.phase) && !g.pending && !g.auction;
+    const canBuildHere = manualBuildOpen && !g.pending && !g.auction;
     let actions = '';
     let rentSection = '';
 
@@ -2899,7 +2936,7 @@
           const ownedLevels = ownedGroup.map((t) => g.properties[t.i].level);
           const minOwned = ownedLevels.length ? Math.min(...ownedLevels) : 0;
           const cost = D.getBuildCost(tile);
-          const evenOk = ownedGroup.length <= 1 || prop.level <= minOwned;
+          const evenOk = landingBuild || ownedGroup.length <= 1 || prop.level <= minOwned;
           const canBuild = canBuildHere && !prop.mortgaged && prop.level < 4 && evenOk && me().cash >= cost;
           const canSell = prop.level > 0;
           const buildLabel = prop.level >= 4 ? '已达最高等级' : `加盖${LEVEL_NAMES[prop.level + 1]} ${money(cost)}`;
@@ -2919,7 +2956,13 @@
                 ? '同组已拥有地产需要均衡加盖，请先升级等级较低的地产。'
                 : me().cash < cost
                   ? `现金不足，加盖需要 ${money(cost)}。`
-                  : '当前阶段无法加盖。';
+                  : landingBuild && g.turn.landingUpgradeOffered
+                    ? '本回合已经触发落地升级，不能在其他地产手动升级。'
+                    : landingBuild && g.turn.manualBuildUsed
+                      ? '本回合已经手动升级过一次。'
+                      : landingBuild && (!g.turn.hasRolled || g.phase !== 'awaitEnd')
+                        ? '落地建造规则下，完成本回合移动后才能手动升级。'
+                        : '当前阶段无法加盖。';
             actions += `<p class="modal-note" style="width:100%;margin-top:3px">${esc(reason)}</p>`;
           }
         } else if (!prop.mortgaged) {
@@ -2927,7 +2970,7 @@
         }
         if (prop.mortgaged) {
           const redeem = D.getRedeemCost(tile);
-          actions += `<button class="btn btn-primary btn-sm" type="button" data-act="redeem" data-index="${tile.i}" ${canBuildHere && me().cash >= redeem ? '' : 'disabled'}>赎回 ${money(redeem)}</button>`;
+          actions += `<button class="btn btn-primary btn-sm" type="button" data-act="redeem" data-index="${tile.i}" ${canActHere && me().cash >= redeem ? '' : 'disabled'}>赎回 ${money(redeem)}</button>`;
         }
         if (!actions) actions = '<p class="modal-note">当前没有可执行的操作。</p>';
         else actions = `<div class="property-actions">${actions}</div>`;
@@ -3258,7 +3301,7 @@
           </section>
           <section class="help-section"><h4><i>02</i> Property & rent</h4>
             <p>Land on an unowned property to buy it, or decline to trigger a public auction. Build by landing on your own property again or from its deed. The four levels are Cabin → House → Villa → Manor.</p>
-            <p>You do not need a full color group to build, but if you own several properties in a group, build evenly from the lowest level. A complete, unmortgaged color group doubles vacant-land rent.</p>
+            <p>The host chooses the build rule before the game. <b>Landing build (recommended):</b> landing on your upgradable property lets you raise it by 1–2 levels; if no landing upgrade was triggered this turn, you may manually raise any one property by 1 level at the end of the turn, with no group-even requirement. <b>Balanced build:</b> manual building is allowed, but a group must be built from its lowest level. A complete, unmortgaged color group doubles vacant-land rent.</p>
             <ul><li>Rent rises with every building level.</li><li>Mortgage for 50% of land value; redeem for 10% interest; mortgaged property collects no rent and cannot be built on.</li><li>Selling a building refunds half its cost.</li></ul>
           </section>
           <section class="help-section"><h4><i>03</i> Auction & trade</h4>
@@ -3298,7 +3341,7 @@
           </section>
           <section class="help-section"><h4><i>02</i> Недвижимость и аренда</h4>
             <p>Остановитесь на свободном объекте, чтобы купить его, или откажитесь — тогда начнётся аукцион. Стройте, снова попадая на свою недвижимость, или через документ. Уровни: хижина → дом → вилла → поместье.</p>
-            <p>Для стройки не нужна полная цветовая группа, но при нескольких объектах группы стройте равномерно с низшего уровня. Полная группа без залога удваивает аренду пустой земли.</p>
+            <p>Правило стройки выбирает хозяин. <b>Стройка по остановке (рекомендуется):</b> на своей улучшаемой недвижимости можно поднять 1–2 уровня; если за ход такая остановка не сработала, в конце хода можно вручную поднять один объект на 1 уровень без требования равномерности. <b>Равномерная стройка:</b> ручная стройка разрешена, но группа строится с низшего уровня. Полная группа без залога удваивает аренду пустой земли.</p>
             <ul><li>Аренда растёт с каждым уровнем.</li><li>Залог даёт 50% стоимости земли; выкуп — с 10% процентом; заложенный объект не приносит аренду и не застраивается.</li><li>Продажа постройки возвращает половину стоимости.</li></ul>
           </section>
           <section class="help-section"><h4><i>03</i> Аукцион и сделки</h4>
@@ -3348,7 +3391,7 @@
             <h4><i>02</i> 地产、加盖与租金</h4>
             <p>棋盘分三档：小棋盘 40 格 / 28 城 / 机会与命运各 1（最多 5 人），中棋盘 48 格 / 32 城 / 各 2（最多 5 人），大棋盘 58 格 / 40 城 / 各 3（最多 6 人）。大棋盘包含「江南」「西域」「岭南」「中原」「西南」全部城市组。落在无主地产上可以购买，或放弃并触发公开拍卖。</p>
             <p>购买后，<b>再次落到自己的地产</b>会弹出加盖选项；也可以点击地契手动加盖。每处地产最高四级：木屋 → 洋房 → 别墅 → 庄园。购买土地、拍卖成交和建造费用都会进入银行资金池。</p>
-            <p>同色街区不要求集齐即可加盖，但如果你拥有同组多处地产，必须从等级最低的一处开始，保持均衡发展。集齐同色街区且全部未抵押时，空地租金翻倍。</p>
+            <p>建造规则由房主开局前选择：<b>落地建造（推荐）</b>为踩中自己的可升级地产时升 1–2 级；本回合没有触发落地升级时，回合末可手动任选一处升 1 级；不要求同组均衡。<b>均衡建造</b>允许手动升级，但同组必须从等级最低的一处开始。集齐同色街区且全部未抵押时，空地租金翻倍。</p>
             <ul>
               <li>租金随建筑等级提升，庄园的租金最高。</li>
               <li>抵押得地价 50% 现金，赎回支付 10% 利息；抵押期间不收租、不能加盖。</li>
@@ -3757,7 +3800,7 @@
       return;
     }
     if (act === 'upgrade') {
-      sendAction('game.upgrade');
+      sendAction('game.upgrade', { levels: Number(el.dataset.levels) === 2 ? 2 : 1 });
       return;
     }
     if (act === 'skipUpgrade') {

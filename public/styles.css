@@ -3848,7 +3848,9 @@ html[data-device="mobile"] .game-screen.focus-board .board--large {
   padding: 8px 12px;
   border: 1px solid var(--t-panel-border, rgba(255, 255, 255, .5));
   border-radius: 15px;
-  background: var(--t-panel-glass, rgba(255, 255, 255, .38));
+  background:
+    linear-gradient(145deg, rgba(255, 255, 255, .62), rgba(255, 255, 255, .34)),
+    var(--t-panel-glass, rgba(255, 255, 255, .5));
   color: #2c4438;
   text-align: left;
   cursor: pointer;
