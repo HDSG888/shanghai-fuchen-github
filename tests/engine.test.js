@@ -299,16 +299,17 @@ test('贷款保底 6 万，并受银行准备金 10% 限制', () => {
   assert.equal(Engine.availableBorrow(bank, player(bank, 'a')), 50000);
 });
 
-test('有贷款时禁止用现金交易', () => {
+test('有银行债务时不能通过交易净转出资产', () => {
   const game = makeGame(2);
+  game.properties[3].ownerId = 'a';
   player(game, 'a').loan = 1000;
   assert.throws(() => perform(game, 'a', 'tradePropose', {
     toId: 'b',
-    giveProps: [],
+    giveProps: [3],
     wantProps: [],
-    giveCash: 500,
-    wantCash: 0
-  }), /未还贷款/);
+    giveCash: 0,
+    wantCash: 500
+  }), /净转出/);
 });
 
 test('存款越多存款利率越低，贷款利率保持阶梯', () => {
@@ -429,6 +430,17 @@ test('车站与公用事业按持有数量计算租金', () => {
   assert.equal(Engine.calcRent(game, D.BOARD[utilities[0]], player(game, 'b'), {}), 0);
 });
 
+test('抵押只看自己同组建筑，不受对手建筑阻挡', () => {
+  const game = makeGame(2);
+  game.properties[1].ownerId = 'b';
+  game.properties[1].level = 1;
+  game.properties[3].ownerId = 'a';
+  const before = player(game, 'a').cash;
+  perform(game, 'a', 'mortgage', { index: 3 });
+  assert.equal(game.properties[3].mortgaged, true);
+  assert.equal(player(game, 'a').cash, before + D.getMortgageValue(D.BOARD[3]));
+});
+
 test('玩家交易：地产与现金同时交割', () => {
   const game = makeGame(2);
   game.properties[1].ownerId = 'a';
@@ -450,12 +462,39 @@ test('玩家交易：地产与现金同时交割', () => {
   assert.equal(game.trade, null);
 });
 
-test('带有建筑的地产可以按不低于 50% 估值交易转卖', () => {
+test('有银行债务时等值交易仍可进行', () => {
+  const game = makeGame(2);
+  game.properties[3].ownerId = 'a';
+  game.properties[1].ownerId = 'b';
+  player(game, 'a').loan = 1000;
+  perform(game, 'a', 'tradePropose', {
+    toId: 'b',
+    giveProps: [3],
+    wantProps: [1],
+    giveCash: 0,
+    wantCash: 100
+  });
+  assert.ok(game.trade);
+});
+
+test('现金交易也受 60% 对价与债务净转出限制', () => {
+  const game = makeGame(2);
+  player(game, 'a').loan = 1000;
+  assert.throws(() => perform(game, 'a', 'tradePropose', {
+    toId: 'b',
+    giveProps: [],
+    wantProps: [],
+    giveCash: 500,
+    wantCash: 400
+  }), /净转出/);
+});
+
+test('带有建筑的地产可以按不低于 60% 估值交易转卖', () => {
   const game = makeGame(2);
   game.properties[3].ownerId = 'a';
   game.properties[3].level = 2;
   const value = D.BOARD[3].price + 2 * D.getBuildCost(D.BOARD[3]);
-  const cash = Math.ceil((value * 0.5) / 100) * 100;
+  const cash = Math.ceil((value * 0.6) / 100) * 100;
   perform(game, 'a', 'tradePropose', {
     toId: 'b',
     giveProps: [3],
@@ -471,7 +510,7 @@ test('带有建筑的地产可以按不低于 50% 估值交易转卖', () => {
   assert.equal(game.trade, null);
 });
 
-test('交易监管：不能以低于 50% 的资产白送地产', () => {
+test('交易监管：不能以低于 60% 的资产白送地产', () => {
   const game = makeGame(2);
   game.properties[3].ownerId = 'a';
   assert.throws(() => perform(game, 'a', 'tradePropose', {
@@ -480,7 +519,7 @@ test('交易监管：不能以低于 50% 的资产白送地产', () => {
     wantProps: [],
     giveCash: 0,
     wantCash: 0
-  }), /50%/);
+  }), /60%/);
 });
 
 test('救济贷：净资产最低者 2% 利率且每局一次', () => {

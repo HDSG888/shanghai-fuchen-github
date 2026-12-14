@@ -1507,8 +1507,10 @@ function mortgageAction(game, playerId, index) {
   if (!prop || prop.ownerId !== playerId) fail('这不是你的地产。', 'NOT_OWNER');
   if (prop.mortgaged) fail('该地产已经抵押。', 'ALREADY_MORTGAGED');
   if (tile.type === 'property') {
-    const levels = groupLevels(game, tile.group);
-    if (levels.some((level) => level > 0)) fail('请先出售该组所有建筑，再抵押地产。', 'HAS_BUILDINGS');
+    const ownedGroupLevels = getGroupTiles(tile.group, game.board)
+      .filter((t) => game.properties[t.i].ownerId === playerId)
+      .map((t) => game.properties[t.i].level);
+    if (ownedGroupLevels.some((level) => level > 0)) fail('请先出售你名下该组的所有建筑，再抵押地产。', 'HAS_BUILDINGS');
   }
   const value = getMortgageValue(tile);
   prop.mortgaged = true;
@@ -1671,15 +1673,28 @@ function tradeAssetValue(game, indices, cash) {
   return total;
 }
 
-function validateTradeValue(game, fromGiveProps, fromCash, fromWantProps, wantCash) {
-  if (!fromGiveProps.length && !fromWantProps.length) return;
+function validateTradeValue(game, from, to, fromGiveProps, fromCash, fromWantProps, wantCash) {
+  if (!fromGiveProps.length && !fromWantProps.length && !fromCash && !wantCash) return;
   const fromGives = tradeAssetValue(game, fromGiveProps, fromCash);
   const fromGets = tradeAssetValue(game, fromWantProps, wantCash);
-  if (fromGives > 0 && fromGets < fromGives * 0.5) {
-    fail('交易监管：收到资产不得低于给出资产的 50%。', 'TRADE_VALUE');
+  if (fromGives > 0 && fromGets < fromGives * 0.6) {
+    fail('交易监管：收到资产不得低于给出资产的 60%。', 'TRADE_VALUE');
   }
-  if (fromGets > 0 && fromGives < fromGets * 0.5) {
-    fail('交易监管：对方收到资产不得低于给出资产的 50%。', 'TRADE_VALUE');
+  if (fromGets > 0 && fromGives < fromGets * 0.6) {
+    fail('交易监管：对方收到资产不得低于给出资产的 60%。', 'TRADE_VALUE');
+  }
+  validateTradeDebt(game, from, fromGiveProps, fromCash, fromWantProps, wantCash);
+  validateTradeDebt(game, to, fromWantProps, wantCash, fromGiveProps, fromCash);
+}
+
+function validateTradeDebt(game, player, giveProps, giveCash, wantProps, wantCash) {
+  if (!player || player.bankrupt) return;
+  const bankDebt = (player.loan || 0) + (player.relief || 0) + (player.arrears || 0);
+  if (bankDebt <= 0) return;
+  const gives = tradeAssetValue(game, giveProps, giveCash);
+  const gets = tradeAssetValue(game, wantProps, wantCash);
+  if (gives > gets) {
+    fail(`${player.name} 有未清银行债务，交易不能净转出资产；请调整为等价或净转入。`, 'TRADE_DEBT_OUT');
   }
 }
 
@@ -1699,8 +1714,7 @@ function proposeTradeAction(game, playerId, payload) {
   const wantCash = Math.max(0, Math.round(Number(data.wantCash) || 0));
   if (giveCash > player.cash) fail('你提供的现金超过了持有现金。', 'NO_MONEY');
   if (wantCash > target.cash) fail('对方没有那么多现金。', 'NO_MONEY');
-  if (player.loan > 0 && giveCash > 0) fail('有未还贷款时不能向其他玩家转出现金，请先还清贷款。', 'LOAN_LOCK');
-  validateTradeValue(game, giveProps, giveCash, wantProps, wantCash);
+  validateTradeValue(game, player, target, giveProps, giveCash, wantProps, wantCash);
   if (!giveProps.length && !wantProps.length && !giveCash && !wantCash) {
     fail('交易内容不能为空。', 'EMPTY_TRADE');
   }
@@ -1736,9 +1750,7 @@ function tradeAcceptAction(game, playerId, payload) {
   const wantProps = sanitizeIndexList(game, to.id, trade.wantProps);
   if (trade.giveCash > from.cash) fail(`${from.name} 的现金已不足。`, 'NO_MONEY');
   if (trade.wantCash > to.cash) fail('你的现金已不足。', 'NO_MONEY');
-  if (from.loan > 0 && trade.giveCash > 0) fail(`${from.name} 有未还贷款，不能转出现金。`, 'LOAN_LOCK');
-  if (to.loan > 0 && trade.wantCash > 0) fail('你有未还贷款，不能转出现金，请先还清贷款。', 'LOAN_LOCK');
-  validateTradeValue(game, giveProps, trade.giveCash, wantProps, trade.wantCash);
+  validateTradeValue(game, from, to, giveProps, trade.giveCash, wantProps, trade.wantCash);
 
   giveProps.forEach((index) => {
     game.properties[index].ownerId = to.id;

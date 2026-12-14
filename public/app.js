@@ -194,6 +194,10 @@
     return playerById(s.game.turn.playerId);
   }
 
+  function playerBankDebt(p) {
+    return p ? (p.loan || 0) + (p.relief || 0) + (p.arrears || 0) : 0;
+  }
+
   function isMyTurn() {
     return Boolean(ui.state && ui.state.game && ui.state.game.phase !== 'ended' && ui.state.game.turn.playerId === ui.meId);
   }
@@ -2200,6 +2204,10 @@
               <div class="trade-side"><b>${esc(from ? from.name : '')} 提供</b>${tradeSideItems(fromProps, trade.giveCash)}</div>
               <div class="trade-side"><b>${esc(to ? to.name : '')} 提供</b>${tradeSideItems(toProps, trade.wantCash)}</div>
             </div>
+            <div class="trade-bank-row">
+              <span>${esc(from ? from.name : '')} 银行债务 <b>${money(playerBankDebt(from))}</b></span>
+              <span>${esc(to ? to.name : '')} 银行债务 <b>${money(playerBankDebt(to))}</b></span>
+            </div>
             ${trade.message ? `<p class="trade-message">“${esc(trade.message)}”</p>` : ''}
             ${actions ? `<div class="trade-actions">${actions}</div>` : '<p class="trade-note">等待交易双方回应。</p>'}
           </div>
@@ -2699,8 +2707,10 @@
       }
       let canMortgage = true;
       if (tile.type === 'property') {
-        const levels = BOARD.filter((t) => t.group === tile.group).map((t) => g.properties[t.i].level);
-        canMortgage = !levels.some((lv) => lv > 0);
+        const ownedGroupLevels = BOARD
+          .filter((t) => t.group === tile.group && g.properties[t.i].ownerId === ui.meId)
+          .map((t) => g.properties[t.i].level);
+        canMortgage = !ownedGroupLevels.some((lv) => lv > 0);
       }
       return `
         <div class="asset-sell-row">
@@ -2946,8 +2956,11 @@
             actions += `<button class="btn btn-ghost btn-sm" type="button" data-act="sellHouse" data-index="${tile.i}" ${canSell ? '' : 'disabled'}>出售一级 +${money(refund)}</button>`;
           }
           if (!prop.mortgaged) {
-            const groupHouses = levels.some((lv) => lv > 0);
-            actions += `<button class="btn btn-ghost btn-sm" type="button" data-act="mortgage" data-index="${tile.i}" ${groupHouses ? 'disabled' : ''}>抵押 +${money(D.getMortgageValue(tile))}</button>`;
+            const groupHouses = ownedGroup.some((t) => g.properties[t.i].level > 0);
+            const canMortgageHere = ['awaitRoll', 'awaitEnd', 'debt'].includes(g.phase) && !g.auction;
+            actions += `<button class="btn btn-ghost btn-sm" type="button" data-act="mortgage" data-index="${tile.i}" ${groupHouses || !canMortgageHere ? 'disabled' : ''}>抵押 +${money(D.getMortgageValue(tile))}</button>`;
+            if (groupHouses) actions += '<p class="modal-note" style="width:100%;margin-top:3px">你名下同组还有建筑，请先出售全部建筑再抵押。</p>';
+            else if (!canMortgageHere) actions += '<p class="modal-note" style="width:100%;margin-top:3px">当前阶段不能抵押；只能在正常行动或债务处理时操作。</p>';
           }
           if (!canBuild && prop.level < 4) {
             const reason = prop.mortgaged
@@ -2966,7 +2979,9 @@
             actions += `<p class="modal-note" style="width:100%;margin-top:3px">${esc(reason)}</p>`;
           }
         } else if (!prop.mortgaged) {
-          actions += `<button class="btn btn-ghost btn-sm" type="button" data-act="mortgage" data-index="${tile.i}">抵押 +${money(D.getMortgageValue(tile))}</button>`;
+          const canMortgageHere = ['awaitRoll', 'awaitEnd', 'debt'].includes(g.phase) && !g.auction;
+          actions += `<button class="btn btn-ghost btn-sm" type="button" data-act="mortgage" data-index="${tile.i}" ${canMortgageHere ? '' : 'disabled'}>抵押 +${money(D.getMortgageValue(tile))}</button>`;
+          if (!canMortgageHere) actions += '<p class="modal-note" style="width:100%;margin-top:3px">当前阶段不能抵押；只能在正常行动或债务处理时操作。</p>';
         }
         if (prop.mortgaged) {
           const redeem = D.getRedeemCost(tile);
@@ -3060,7 +3075,7 @@
           </div>
         </div>
         <p class="modal-note">${modeMeta.hint}</p>
-        ${mode === 'borrow' ? `<div class="bank-warning">信用额度为净资产的 50%，保底 ¥60,000；同时受银行准备金 10% 与最高 ${money(bank.maxLoan || 100000)} 限制。阶梯利率 2% / 3% / 4.5%，利息在回合结束时从现金/存款扣，不足记欠息并按 5% 单利计罚。有未还贷款时不能向其他玩家转出现金。</div>` : ''}
+        ${mode === 'borrow' ? `<div class="bank-warning">信用额度为净资产的 50%，保底 ¥60,000；同时受银行准备金 10% 与最高 ${money(bank.maxLoan || 100000)} 限制。阶梯利率 2% / 3% / 4.5%，利息在回合结束时从现金/存款扣，不足记欠息并按 5% 单利计罚。有贷款或欠息时仍可交易，但不能通过交易净转出资产。</div>` : ''}
         ${mode === 'deposit' ? '<div class="bank-warning">存款利息每轮结算一次；存款会计入总资产，但不会立即产生现金。</div>' : ''}
       `,
       foot: `
@@ -3109,6 +3124,10 @@
       dismissible: true,
       wide: true,
       body: `
+        <div class="trade-bank-row">
+          <span>你的银行债务 <b>${money(playerBankDebt(meP))}</b></span>
+          <span>${esc(targetP.name)} 的银行债务 <b>${money(playerBankDebt(targetP))}</b></span>
+        </div>
         <div class="trade-form">
           <div class="trade-col">
             <div class="trade-col-title"><span class="dot" style="--player-color:${esc(meP.color)}"></span>${esc(meP.name)} 提供</div>
@@ -3133,7 +3152,7 @@
             <textarea id="tradeMessage" maxlength="80" placeholder="例如：这条街对你没用，换点现金如何？"></textarea>
           </div>
         </div>
-        <p class="trade-note">带建筑的地产可以连同建筑一起交易；抵押中的地产会连同抵押状态一起交割。银行监管：收到资产不得低于给出资产的 50%。</p>
+        <p class="trade-note">带建筑的地产可以连同建筑一起交易；抵押中的地产会连同抵押状态一起交割。银行监管：收到资产不得低于给出资产的 <b>60%</b>；有贷款或欠息的一方不能净转出资产，必须等价或净转入。</p>
       `,
       foot: `
         <button class="btn btn-ghost" type="button" data-act="closeModal">取消</button>
@@ -3302,11 +3321,12 @@
           <section class="help-section"><h4><i>02</i> Property & rent</h4>
             <p>Land on an unowned property to buy it, or decline to trigger a public auction. Build by landing on your own property again or from its deed. The four levels are Cabin → House → Villa → Manor.</p>
             <p>The host chooses the build rule before the game. <b>Landing build (recommended):</b> landing on your upgradable property lets you raise it by 1–2 levels; if no landing upgrade was triggered this turn, you may manually raise any one property by 1 level at the end of the turn, with no group-even requirement. <b>Balanced build:</b> manual building is allowed, but a group must be built from its lowest level. A complete, unmortgaged color group doubles vacant-land rent.</p>
-            <ul><li>Rent rises with every building level.</li><li>Mortgage for 50% of land value; redeem for 10% interest; mortgaged property collects no rent and cannot be built on.</li><li>Selling a building refunds half its cost.</li></ul>
+            <ul><li>Rent rises with every building level.</li><li>Mortgage for 50% of land value; redeem for 10% interest; mortgaged property collects no rent and cannot be built on.</li><li>Selling a building refunds half its cost; you cannot mortgage while any property of that group owned by you has buildings.</li></ul>
+            <p><b>Why mortgage is sometimes unavailable:</b> it must be your property, station or utility; it must not already be mortgaged; none of your properties in the same color group may have buildings; and you must be in a normal action phase or debt settlement. Auctions, purchases, cards and pending rent block it. Buildings owned by another player in the same group do not block your mortgage.</p>
           </section>
           <section class="help-section"><h4><i>03</i> Auction & trade</h4>
             <p>After a declined purchase, all active players bid in turn. The reserve is <b>50% of land price</b> (rounded up to ¥100), with a minimum increment of ¥100. You may withdraw savings or take a normal-rate bank loan during bidding. If the reserve is not met, the property stays with the bank.</p>
-            <p>Any player can propose a trade in a normal phase: cash plus property, with up to 80 characters of message. Built property can be sold together with its buildings; mortgaged property transfers with its mortgage.</p>
+            <p>Any player can propose a trade in a normal phase: cash plus property, with up to 80 characters of message. Built property can be sold together with its buildings; mortgaged property transfers with its mortgage. Bank rule: received assets must be at least <b>60%</b> of given assets; a player with a loan or arrears cannot net-transfer assets out, only equal or net-in.</p>
           </section>
           <section class="help-section"><h4><i>04</i> City Bank</h4>
             <p>Deposit rates float with total deposits. Loan rates are tiered by outstanding principal: <b>2% up to 20k, 3% for 20–50k, 4.5% above 50k</b> per round. Interest is settled at the end of the turn from cash, then savings; any shortfall becomes arrears and is charged 5% simple interest. Principal is never force-settled and interest is not added to principal.</p>
@@ -3342,11 +3362,12 @@
           <section class="help-section"><h4><i>02</i> Недвижимость и аренда</h4>
             <p>Остановитесь на свободном объекте, чтобы купить его, или откажитесь — тогда начнётся аукцион. Стройте, снова попадая на свою недвижимость, или через документ. Уровни: хижина → дом → вилла → поместье.</p>
             <p>Правило стройки выбирает хозяин. <b>Стройка по остановке (рекомендуется):</b> на своей улучшаемой недвижимости можно поднять 1–2 уровня; если за ход такая остановка не сработала, в конце хода можно вручную поднять один объект на 1 уровень без требования равномерности. <b>Равномерная стройка:</b> ручная стройка разрешена, но группа строится с низшего уровня. Полная группа без залога удваивает аренду пустой земли.</p>
-            <ul><li>Аренда растёт с каждым уровнем.</li><li>Залог даёт 50% стоимости земли; выкуп — с 10% процентом; заложенный объект не приносит аренду и не застраивается.</li><li>Продажа постройки возвращает половину стоимости.</li></ul>
+            <ul><li>Аренда растёт с каждым уровнем.</li><li>Залог даёт 50% стоимости земли; выкуп — с 10% процентом; заложенный объект не приносит аренду и не застраивается.</li><li>Продажа постройки возвращает половину стоимости; нельзя заложить объект, если у вас есть постройки в этой цветовой группе.</li></ul>
+            <p><b>Почему залог иногда недоступен:</b> объект должен принадлежать вам, не быть заложенным, ни один ваш объект этой группы не должен иметь построек, и должен идти обычный ход или стадия долга. Аукцион, покупка, карта и ожидание аренды блокируют залог. Постройки другого игрока в этой группе не мешают вам.</p>
           </section>
           <section class="help-section"><h4><i>03</i> Аукцион и сделки</h4>
             <p>После отказа все активные игроки торгуются по очереди. Резерв — <b>50% цены земли</b> (с округлением вверх до ¥100), шаг — ¥100. Во время торгов можно снять вклад или взять обычный кредит. Если резерв не достигнут, объект остаётся у банка.</p>
-            <p>Любой игрок может предложить сделку в обычной фазе: деньги плюс недвижимость, сообщение до 80 символов. Застроенный объект продаётся вместе с постройками; заложенный — вместе с залогом.</p>
+            <p>Любой игрок может предложить сделку в обычной фазе: деньги плюс недвижимость, сообщение до 80 символов. Застроенный объект продаётся вместе с постройками; заложенный — вместе с залогом. Правило банка: полученные активы не менее <b>60%</b> отданных; игрок с кредитом или задолженностью не может выводить активы — только эквивалент или чистый приход.</p>
           </section>
           <section class="help-section"><h4><i>04</i> Городской банк</h4>
             <p>Ставка по вкладам зависит от суммы вкладов. Кредит считается ступенями: <b>2% до 20 тыс., 3% на 20–50 тыс., 4,5% свыше 50 тыс.</b> за раунд. Проценты списываются в конце хода с наличных, затем с вклада; недостаток становится задолженностью с 5% простых. Основной долг не взыскивается принудительно, проценты не добавляются к нему.</p>
@@ -3395,18 +3416,19 @@
             <ul>
               <li>租金随建筑等级提升，庄园的租金最高。</li>
               <li>抵押得地价 50% 现金，赎回支付 10% 利息；抵押期间不收租、不能加盖。</li>
-              <li>出售建筑返还一半建造费；同组有建筑时不能抵押。</li>
+              <li>出售建筑返还一半建造费；你名下同组还有建筑时不能抵押。</li>
             </ul>
+            <p><b>为什么有时不能抵押：</b>只有自己的地产/车站/公用事业、尚未抵押、且你名下同组没有建筑时才能抵押；只能在正常行动阶段或债务处理阶段操作，拍卖、购买、卡牌、租金等待处理时不能抵押。别人同组的建筑不会阻止你抵押。</p>
           </section>
           <section class="help-section">
             <h4><i>03</i> 拍卖与交易</h4>
             <p>放弃购买后，所有未破产玩家依次竞拍；底价为地价的 <b>50%</b>（向上取整到 ¥100），每次加价至少 <b>¥100</b>。竞价中可以取回存款或向银行申请正常利率贷款。最高出价者获得地契，未达底价则流拍，仍归银行。</p>
-            <p><b>任何玩家</b>都可以在正常阶段发起交易：现金 + 地产自由组合，附言最多 80 字。带有建筑的地产可以连同建筑一起转卖；抵押中的地产会连同抵押状态一起交割。交易受银行监管：收到资产不得低于给出资产的 <b>50%</b>。对方可在「交易」页接受或拒绝；邀请约 2 轮内有效。</p>
+            <p><b>任何玩家</b>都可以在正常阶段发起交易：现金 + 地产自由组合，附言最多 80 字。带有建筑的地产可以连同建筑一起转卖；抵押中的地产会连同抵押状态一起交割。交易受银行监管：收到资产不得低于给出资产的 <b>60%</b>；有贷款或欠息的一方不能净转出资产，必须等价或净转入。对方可在「交易」页接受或拒绝；邀请约 2 轮内有效。</p>
           </section>
           <section class="help-section">
             <h4><i>04</i> 城市银行</h4>
             <p>银行提供存款、取款、贷款和还款。存款利率随存款总量浮动：存款越少，银行越愿意提高利率吸储。贷款按余额阶梯计息：<b>2 万以内 2%，2–5 万 3%，5 万以上 4.5%</b>。利息在回合结束时先扣现金、再扣存款；不足部分记为<b>欠息</b>，欠息按 <b>5%</b> 单利计罚，且不能再借新贷款。本金不会强制平账，也不会把利息滚入本金。</p>
-            <p>贷款额度为净资产的 50%，<b>保底 ¥60,000</b>，同时受银行准备金 10% 与最高 ¥100,000 限制。有未还贷款时不能通过交易向其他玩家转出现金，防止“套现后认输”。房主可在开局前把银行准备金设为 <b>¥50,000–¥2,000,000</b>；系统会按棋盘城市数量给出建议：小棋盘 70 万、中棋盘 80 万、大棋盘 100 万。购买土地、拍卖与建造费用进入银行。债务处理时可以向银行取款或借款自救。当前净资产最低、无欠息且未使用过救济贷的玩家，可申请一次 <b>2% / 轮、最高 ¥30,000</b> 的救济贷。</p>
+            <p>贷款额度为净资产的 50%，<b>保底 ¥60,000</b>，同时受银行准备金 10% 与最高 ¥100,000 限制。有贷款或欠息时仍可交易，但不能通过交易净转出资产，防止“套现后认输”。房主可在开局前把银行准备金设为 <b>¥50,000–¥2,000,000</b>；系统会按棋盘城市数量给出建议：小棋盘 70 万、中棋盘 80 万、大棋盘 100 万。购买土地、拍卖与建造费用进入银行。债务处理时可以向银行取款或借款自救。当前净资产最低、无欠息且未使用过救济贷的玩家，可申请一次 <b>2% / 轮、最高 ¥30,000</b> 的救济贷。</p>
           </section>
           <section class="help-section">
             <h4><i>05</i> 机会、命运与特殊格</h4>
@@ -4216,6 +4238,7 @@
 
   init();
 })();
+
 
 
 

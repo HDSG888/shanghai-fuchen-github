@@ -389,7 +389,7 @@
     '现金 + 地产自由组合，对方接受后立即交割。': 'Combine cash and property freely; the deal settles immediately when accepted.',
     '房间内同时只能保留一笔待回应交易，邀请有效期约 2 轮。对方接受后立即完成资产交割。': 'Only one pending trade per room; an offer lasts about 2 rounds and settles immediately when accepted.',
     '/处': '/each',
-    '带建筑的地产可以连同建筑一起交易；抵押中的地产会连同抵押状态一起交割。银行监管：收到资产不得低于给出资产的 50%。': 'Built property may be traded with its buildings; mortgaged property transfers with its mortgage. Bank rule: assets received must be at least 50% of assets given.',
+    '带建筑的地产可以连同建筑一起交易；抵押中的地产会连同抵押状态一起交割。银行监管：收到资产不得低于给出资产的 60%；有贷款或欠息的一方不能净转出资产，必须等价或净转入。': 'Built property may be traded with its buildings; mortgaged property transfers with its mortgage. Bank rule: assets received must be at least 60% of assets given; a player with a loan or arrears cannot net-transfer assets out.',
     '在监狱中': 'In jail',
     '监狱中': 'In jail',
     '破产': 'Bankrupt',
@@ -816,7 +816,7 @@
     '现金 + 地产自由组合，对方接受后立即交割。': 'Свободно сочетайте деньги и недвижимость; сделка исполняется сразу после принятия.',
     '房间内同时只能保留一笔待回应交易，邀请有效期约 2 轮。对方接受后立即完成资产交割。': 'В комнате может быть только одна сделка; предложение живёт около 2 раундов и исполняется сразу после принятия.',
     '/处': '/шт.',
-    '带建筑的地产可以连同建筑一起交易；抵押中的地产会连同抵押状态一起交割。银行监管：收到资产不得低于给出资产的 50%。': 'Застроенный объект продаётся вместе с постройками; заложенный — вместе с залогом. Правило банка: полученные активы не менее 50% от отданных.',
+    '带建筑的地产可以连同建筑一起交易；抵押中的地产会连同抵押状态一起交割。银行监管：收到资产不得低于给出资产的 60%；有贷款或欠息的一方不能净转出资产，必须等价或净转入。': 'Застроенный объект продаётся вместе с постройками; заложенный — вместе с залогом. Правило банка: полученные активы не менее 60% отданных; игрок с кредитом или задолженностью не может выводить активы.',
     '在监狱中': 'В тюрьме',
     '监狱中': 'В тюрьме',
     '破产': 'Банкрот',
@@ -1489,6 +1489,7 @@
     observer.observe(document.body, { childList: true, subtree: true, characterData: true });
   });
 })();
+
 
 
 
