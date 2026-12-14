@@ -41,7 +41,7 @@
     { id: 'midnight', name: '午夜蓝金', en: 'MIDNIGHT', desc: '深海蓝 · 烟熏玻璃 · 香槟金', colors: ['#07131f', '#0e2233', '#d6b46a', '#f6eedb'] },
     { id: 'atelier', name: '暖沙石墨', en: 'ATELIER', desc: '炭黑 · 暖沙玻璃 · 铜金', colors: ['#171512', '#2b241c', '#c08a56', '#f3e8d6'] },
     { id: 'paper', name: '东方纸本', en: 'PAPER', desc: '宣纸米白 · 墨黑 · 朱砂', colors: ['#f4efe5', '#1c1e1b', '#b45f49', '#fbf7ec'] },
-    { id: 'crystal', name: '全透冰蓝', en: 'CLEAR AZURE', desc: '高透玻璃 · 淡蓝与白 · 光感折射', colors: ['#e9f7ff', '#9ed4ec', '#ffffff', '#4e93b8'], special: true }
+    { id: 'pine', name: '松烟墨金', en: 'PINE NOIR', desc: '松黑 · 墨绿玻璃 · 鎏金', colors: ['#0b1713', '#17342a', '#d4b06a', '#f3ead8'] }
   ];
 
   const $ = (selector, root) => (root || document).querySelector(selector);
@@ -59,6 +59,8 @@
     modalSig: '',
     rolling: false,
     rollingTimer: null,
+    rollInterval: null,
+    rollFaces: [1, 1],
     gameoverDismissed: false,
     lastTradeId: null,
     forceModal: false,
@@ -372,7 +374,7 @@
     const valid = THEMES.some((theme) => theme.id === themeId) ? themeId : 'daylight';
     ui.theme = valid;
     document.documentElement.dataset.theme = valid;
-    document.documentElement.style.colorScheme = 'light';
+    document.documentElement.style.colorScheme = ['midnight', 'atelier', 'pine'].includes(valid) ? 'dark' : 'light';
     if (persist) saveJSON(THEME_KEY, valid);
     renderThemePanel();
   }
@@ -939,11 +941,31 @@
 
     if (next.game && next.game.lastRollSeq !== (prev && prev.game ? prev.game.lastRollSeq : 0)) {
       ui.rolling = true;
+      ui.rollFaces = [
+        1 + Math.floor(Math.random() * 6),
+        1 + Math.floor(Math.random() * 6)
+      ];
       clearTimeout(ui.rollingTimer);
+      clearInterval(ui.rollInterval);
+      ui.rollInterval = setInterval(() => {
+        ui.rollFaces = [
+          1 + Math.floor(Math.random() * 6),
+          1 + Math.floor(Math.random() * 6)
+        ];
+        const diceEls = $$('#board .center-dice .die');
+        if (diceEls.length === 2) {
+          diceEls[0].innerHTML = pips(ui.rollFaces[0]);
+          diceEls[1].innerHTML = pips(ui.rollFaces[1]);
+        } else if (ui.state) {
+          renderBoardArea();
+        }
+      }, 85);
       ui.rollingTimer = setTimeout(() => {
         ui.rolling = false;
+        clearInterval(ui.rollInterval);
+        ui.rollInterval = null;
         if (ui.state) renderBoardArea();
-      }, 480);
+      }, 520);
       sfx('dice');
     }
 
@@ -1698,7 +1720,7 @@
     const cp = currentPlayer();
     const winner = g.winnerId ? playerById(g.winnerId) : null;
     const displayPlayer = g.phase === 'ended' ? (winner || cp) : cp;
-    const dice = g.turn.hasRolled ? g.turn.dice : [0, 0];
+    const dice = ui.rolling ? ui.rollFaces : (g.turn.hasRolled ? g.turn.dice : [0, 0]);
     const last = g.log[g.log.length - 1];
     const chips = `
       <div class="center-chips">
