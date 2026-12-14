@@ -1,4 +1,4 @@
-﻿'use strict';
+'use strict';
 
 (function () {
   const D = window.MG_DATA;
@@ -1511,7 +1511,7 @@
         ${ended ? '<button class="btn btn-primary btn-sm" type="button" data-act="showResult">结果</button>' : ''}
         <button class="icon-btn ${ui.focus ? 'on' : ''}" type="button" data-act="focus" title="${ui.focus ? '退出专注棋盘' : '专注棋盘：放大棋盘并隐藏侧栏'}">⛶</button>
         <button class="icon-btn ${ui.sound ? 'on' : ''}" type="button" data-act="sound" title="${ui.sound ? '关闭音效' : '开启音效'}">${ui.sound ? '♪' : '∅'}</button>
-        <button class="icon-btn help-btn" type="button" data-act="help" title="游戏规则"><b>?</b><span>规则</span></button>
+        <button class="icon-btn help-btn" type="button" data-act="help" title="游戏规则" aria-label="游戏规则"><b>?</b></button>
       </div>`;
   }
 
@@ -1951,6 +1951,22 @@
           </div>
         </div>`;
     }).join('');
+    const totalDue = players.reduce((sum, p) => sum + (p.endTurnDue || 0), 0);
+    const myDue = meP ? (meP.endTurnDue || 0) : 0;
+    const myCover = meP ? meP.cash + (meP.deposit || 0) : 0;
+    const dueTone = myDue <= 0 ? 'clear' : myCover >= myDue ? 'safe' : meP.cash >= myDue ? 'warn' : 'danger';
+    const dueCapsule = `
+      <button class="due-capsule ${dueTone}" type="button" data-act="dueBreakdown" title="查看所有玩家回合末待付明细">
+        <span class="due-capsule-icon">¥</span>
+        <span class="due-capsule-main">
+          <span>回合末待付</span>
+          <b>${myDue > 0 ? money(myDue) : '无待付'}</b>
+        </span>
+        <span class="due-capsule-side">
+          <span>全桌</span>
+          <b>${money(totalDue)}</b>
+        </span>
+      </button>`;
 
     let tabContent = '';
     if (ui.tab === 'trade') tabContent = renderTradeTab();
@@ -1963,6 +1979,7 @@
         <div class="side-head"><span class="side-title">牌桌</span><span class="side-sub">${g.phase === 'ended' ? 'FINAL' : `ROUND ${g.round}`}</span></div>
         <div class="player-list">${playerRows}</div>
       </section>
+      ${dueCapsule}
       <section class="panel side-tabs">
         <div class="tabs-head">
           <button class="tab-btn ${ui.tab === 'log' ? 'active' : ''}" type="button" data-act="tab" data-tab="log">动态</button>
@@ -2014,29 +2031,6 @@
           <button type="button" data-act="logFilterClear">清空</button>
         </div>
       </details>`;
-    const maxWorth = Math.max(1, ...s.players.map((p) => Math.max(0, p.netWorth || 0)));
-    const ranked = s.players
-      .slice()
-      .sort((a, b) => (b.netWorth || 0) - (a.netWorth || 0))
-      .map((p, index) => {
-        const tile = BOARD[p.position];
-        const loc = p.bankrupt ? '已出局' : p.inJail ? '监狱中' : (tile ? tile.name : '起点');
-        return `
-          <div class="log-rank-row ${p.id === g.turn.playerId && g.phase !== 'ended' ? 'current' : ''}">
-            <span class="log-rank-no">${index + 1}</span>
-            <span class="log-rank-avatar" style="--player-color:${esc(p.color)}">${esc(p.emoji)}</span>
-            <div class="log-rank-main">
-              <div class="log-rank-name">${esc(p.name)}<small>${esc(loc)}</small></div>
-              <div class="log-rank-bar"><i style="width:${Math.max(3, Math.round(((p.netWorth || 0) / maxWorth) * 100))}%;--player-color:${esc(p.color)}"></i></div>
-            </div>
-            <b>${compactMoney(p.netWorth)}</b>
-          </div>`;
-      }).join('');
-    const rankingBlock = `
-      <div class="log-standings">
-        <div class="log-stand-head"><span>资产排行</span><small>按总资产（扣除贷款）</small></div>
-        ${ranked}
-      </div>`;
     const preset = BOARD_PRESETS[g.settings.boardSize] || BOARD_PRESETS.large;
     const setupBlock = `
       <div class="log-setup">
@@ -2045,8 +2039,8 @@
         <div><span>银行准备金</span><b>${money(g.settings.bankReserve)}</b></div>
         <div><span>机会 / 命运</span><b>${preset.chanceCount} / ${preset.fateCount}</b></div>
       </div>`;
-    if (!logs.length) return `${filterBlock}${rankingBlock}<div class="empty-note"><b>${activeCount ? '没有符合筛选的日志' : '牌局尚未开始'}</b>${activeCount ? '换一个玩家或类别试试。' : '投掷骰子，开启你的商业版图。'}</div>${setupBlock}`;
-    return `${filterBlock}${rankingBlock}<div class="log-list">${logs.map((entry) => `
+    if (!logs.length) return `${filterBlock}<div class="empty-note"><b>${activeCount ? '没有符合筛选的日志' : '牌局尚未开始'}</b>${activeCount ? '换一个玩家或类别试试。' : '投掷骰子，开启你的商业版图。'}</div>${setupBlock}`;
+    return `${filterBlock}<div class="log-list">${logs.map((entry) => `
       <div class="log-item ${esc(entry.type)}">
         <span class="log-ico">${esc(logIcon(entry.type))}</span>
         <span class="log-txt">${esc(entry.text)}</span>
@@ -2323,7 +2317,7 @@
       return;
     }
     const decision = decisionForState();
-    if (decision && !(ui.manualModal && ['bank', 'player'].includes(ui.manualModal.type))) {
+    if (decision && !(ui.manualModal && ['bank', 'player', 'due'].includes(ui.manualModal.type))) {
       if (ui.manualModal) ui.manualModal = null;
       const sig = `${decision.key}:${ui.state.serverTime || ''}`;
       // 拍卖每次状态更新都需要刷新；其他决策只在关键值变化时刷新。
@@ -2369,6 +2363,7 @@
       return `bank:${ui.bankMode}:${me().cash}:${me().deposit}:${me().loan}:${g.bank ? g.bank.liquidity : 0}`;
     }
     if (manual.type === 'player') return `player:${manual.payload.id}:${g.turn.playerId}`;
+    if (manual.type === 'due') return `due:${g.turnCount}:${s.players.map((p) => p.endTurnDue || 0).join(',')}`;
     if (manual.type === 'largeBoardWarning') return `largeBoard:${manual.payload.size}`;
     if (manual.type === 'help') return 'help';
     return manual.type;
@@ -2386,6 +2381,7 @@
     if (type === 'tradeCreate') return tradeCreateModal();
     if (type === 'bank') return bankModal();
     if (type === 'player') return playerModal(payload.id);
+    if (type === 'due') return dueBreakdownModal();
     if (type === 'largeBoardWarning') return largeBoardWarningModal(payload.size);
     if (type === 'help') return helpModal();
     if (type === 'language') return languageModal();
@@ -3089,6 +3085,33 @@
     });
   }
 
+  function dueBreakdownModal() {
+    const s = ui.state;
+    const g = s.game;
+    const players = s.players.slice().sort((a, b) => a.seat - b.seat);
+    const total = players.reduce((sum, p) => sum + (p.endTurnDue || 0), 0);
+    const rows = players.map((p) => {
+      const due = p.endTurnDue || 0;
+      const cash = p.cash + (p.deposit || 0);
+      const state = p.bankrupt ? '已出局' : due <= 0 ? '无待付' : cash >= due ? '可支付' : p.cash >= due ? '需取存款' : '不足';
+      return `
+        <div class="due-row ${p.id === ui.meId ? 'me' : ''}">
+          <span class="due-row-player"><i style="--player-color:${esc(p.color)}">${esc(p.emoji)}</i>${esc(p.name)}${p.id === ui.meId ? '（你）' : ''}</span>
+          <span class="due-row-parts">贷款 ${money(p.loan || 0)} · 救济 ${money(p.relief || 0)} · 欠息 ${money(p.arrears || 0)}</span>
+          <b>${money(due)}</b>
+          <em class="${state === '不足' ? 'danger' : state === '需取存款' ? 'warn' : ''}">${state}</em>
+        </div>`;
+    }).join('');
+    return modalShell({
+      eyebrow: 'END-OF-TURN SETTLEMENT',
+      title: '回合末待付',
+      sub: `全桌下次结算合计 ${money(total)}；利息在各自回合结束时扣除，不是整轮一次性扣。`,
+      body: `<div class="due-breakdown">${rows || '<div class="empty-note">暂无玩家。</div>'}</div>
+        <p class="modal-note">“可支付”指现金加存款足够覆盖本次预计利息与欠息罚息；“不足”时会在结算后新增欠息。</p>`,
+      foot: '<button class="btn btn-ghost" type="button" data-act="closeModal">关闭</button>'
+    });
+  }
+
   function playerModal(id) {
     const p = playerById(id);
     if (!p) return '';
@@ -3552,6 +3575,13 @@
       ui.logFilterCats = [];
       ui.logFilterOpen = false;
       renderSidebar();
+      return;
+    }
+    if (act === 'dueBreakdown') {
+      ui.manualModal = { type: 'due' };
+      ui.forceModal = true;
+      renderModals();
+      sfx('click');
       return;
     }
     if (act === 'showResult') {
