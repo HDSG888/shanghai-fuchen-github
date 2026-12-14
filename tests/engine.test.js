@@ -1,4 +1,4 @@
-'use strict';
+﻿'use strict';
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -281,19 +281,19 @@ test('存款越多存款利率越低，贷款利率保持阶梯', () => {
   player(game, 'a').deposit += 20000;
   const after = Engine.bankRates(game);
   assert.ok(after.depositRate < before.depositRate);
-  assert.equal(after.loanRate, 0.06);
-  assert.equal(after.loanLabel, '3–6%');
+  assert.equal(after.loanRate, 0.045);
+  assert.equal(after.loanLabel, '2–4.5%');
   assert.equal(after.deposits, 20000);
 });
 
-test('贷款阶梯利率与逾期 8%', () => {
-  assert.equal(Engine.loanRateFor(15000, false), 0.03);
-  assert.ok(Math.abs(Engine.loanRateFor(40000, false) - 0.0375) < 0.00001);
-  assert.ok(Math.abs(Engine.loanRateFor(60000, false) - 0.0425) < 0.00001);
-  assert.ok(Math.abs(Engine.loanRateFor(100000, false) - 0.0495) < 0.00001);
-  assert.equal(Engine.loanRateFor(60000, true), 0.08);
-  assert.equal(Engine.loanInterestFor(60000, false), 2550);
-  assert.equal(Engine.loanInterestFor(60000, true), 4800);
+test('贷款阶梯利率与 5% 欠息罚息', () => {
+  assert.equal(Engine.loanRateFor(15000, false), 0.02);
+  assert.ok(Math.abs(Engine.loanRateFor(40000, false) - 0.025) < 0.00001);
+  assert.ok(Math.abs(Engine.loanRateFor(60000, false) - 0.0291667) < 0.00001);
+  assert.ok(Math.abs(Engine.loanRateFor(100000, false) - 0.0355) < 0.00001);
+  assert.equal(Engine.loanRateFor(60000, true), 0.05);
+  assert.equal(Engine.loanInterestFor(60000, false), 1750);
+  assert.equal(Engine.loanInterestFor(60000, true), 3000);
 });
 
 test('任何正常阶段玩家都可以发起交易', () => {
@@ -444,7 +444,7 @@ test('交易监管：不能以低于 50% 的资产白送地产', () => {
   }), /50%/);
 });
 
-test('救济贷：净资产最低者 1% 利率且每局一次', () => {
+test('救济贷：净资产最低者 2% 利率且每局一次', () => {
   const game = makeGame(2);
   player(game, 'b').cash = 1000;
   perform(game, 'b', 'bankRelief', { amount: 10000 });
@@ -454,7 +454,7 @@ test('救济贷：净资产最低者 1% 利率且每局一次', () => {
   assert.throws(() => perform(game, 'a', 'bankRelief', { amount: 10000 }), /救济贷/);
 });
 
-test('救济贷按 1% 计息且不滚入本金', () => {
+test('救济贷按 2% 计息且不滚入本金', () => {
   const game = makeGame(2);
   player(game, 'b').cash = 1000;
   perform(game, 'b', 'bankRelief', { amount: 10000 });
@@ -468,7 +468,7 @@ test('救济贷按 1% 计息且不滚入本金', () => {
   perform(game, 'b', 'endTurn');
   assert.equal(game.round, 2);
   assert.equal(player(game, 'b').relief, 10000);
-  assert.equal(player(game, 'b').cash, 10900);
+  assert.equal(player(game, 'b').cash, 10800);
 });
 
 test('债务：抵押资产后支付', () => {
@@ -585,7 +585,7 @@ test('利息从现金/存款扣，不足部分记欠息且不滚本金', () => {
   assert.equal(game.round, 2);
   assert.equal(player(game, 'a').loan, 60000);
   assert.equal(player(game, 'a').cash, 0);
-  assert.equal(player(game, 'a').arrears, 1550);
+  assert.equal(player(game, 'a').arrears, 750);
 });
 
 test('终局资不抵债时银行胜利', () => {
@@ -696,3 +696,4 @@ test('非法操作被拒绝', () => {
   assert.throws(() => perform(game, 'a', 'build', { index: 1 }), /不是你的地产/);
   assert.throws(() => perform(game, 'a', 'tradePropose', { toId: 'b', giveCash: 0 }), /不能为空/);
 });
+

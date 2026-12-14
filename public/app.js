@@ -1,4 +1,4 @@
-'use strict';
+﻿'use strict';
 
 (function () {
   const D = window.MG_DATA;
@@ -728,7 +728,7 @@
         renderBoardArea();
         renderModals();
       }
-    }, 430);
+    }, 560);
   }
 
   function showArrivalRing(index) {
@@ -788,7 +788,7 @@
     board.appendChild(layer);
     ui.motionLayer = layer;
 
-    const per = move.steps > 8 ? 58 : 78;
+    const per = move.steps <= 4 ? 210 : move.steps <= 7 ? 175 : 135;
     const totalTime = per * move.steps;
     const started = performance.now();
     let lastSegment = -1;
@@ -806,14 +806,18 @@
         return;
       }
       const segment = Math.min(move.steps - 1, Math.floor(elapsed / per));
-      const local = (elapsed - segment * per) / per;
+      const rawLocal = (elapsed - segment * per) / per;
+      const local = rawLocal < 0.5
+        ? 2 * rawLocal * rawLocal
+        : 1 - Math.pow(-2 * rawLocal + 2, 2) / 2;
       const a = points[segment];
       const b = points[segment + 1];
       if (!a || !b) {
         completeMotion(move);
         return;
       }
-      place({ x: a.x + (b.x - a.x) * local, y: a.y + (b.y - a.y) * local });
+      const hop = Math.sin(rawLocal * Math.PI) * Math.min(4, (points[0].h || 20) * 0.12);
+      place({ x: a.x + (b.x - a.x) * local, y: a.y + (b.y - a.y) * local - hop });
       if (segment !== lastSegment) {
         lastSegment = segment;
         sfx('step');
@@ -913,7 +917,7 @@
           console.error(err);
           finishMotion();
         }
-      }, ui.rolling ? 520 : 40);
+      }, ui.rolling ? 700 : 40);
     }
   }
 
@@ -1430,7 +1434,7 @@
         <span id="turnCountdown" class="turn-countdown" hidden></span>
         ${me() && me().arrears ? `<button class="arrears-chip" type="button" data-act="tab" data-tab="bank">欠息 ${money(me().arrears)}</button>` : ''}
         <button class="rate-chip" type="button" data-act="tab" data-tab="bank" title="银行动态利率，点击查看">
-          <span>存 <b>${pct(bank.depositRate)}</b></span><i></i><span>贷 <b>${bank.loanLabel || '3–6%'}</b></span>
+          <span>存 <b>${pct(bank.depositRate)}</b></span><i></i><span>贷 <b>${bank.loanLabel || '2–4.5%'}</b></span>
         </button>
       </div>
       <div class="topbar-center">
@@ -1776,7 +1780,7 @@
           <div class="center-economy">
             <span><i>银</i>银行池 <b>${money(bankInfo.liquidity)}</b></span>
             <span>存 <b>${pct(bankInfo.depositRate)}</b></span>
-            <span>贷 <b>${bankInfo.loanLabel || '3–6%'}</b></span>
+            <span>贷 <b>${bankInfo.loanLabel || '2–4.5%'}</b></span>
             <span><i>电</i>公用事业 <b>+${money(UTILITY_INCOME)}</b>/处</span>
           </div>
           <div class="center-last" title="${esc(last ? last.text : '')}">${last ? `<b>最新</b> ${esc(last.text)}` : '牌局即将开始'}</div>
@@ -1963,7 +1967,7 @@
         </div>
         <div class="log-dash-grid">
           <div><span>存款利率</span><b class="green">${pct(bank.depositRate)}</b></div>
-          <div><span>贷款利率</span><b class="red">${bank.loanLabel || '3–6%'}</b></div>
+          <div><span>贷款利率</span><b class="red">${bank.loanLabel || '2–4.5%'}</b></div>
           <div><span>银行资金池</span><b>${money(bank.liquidity)}</b></div>
           <div><span>公用事业</span><b>+${money(UTILITY_INCOME)}/处</b></div>
         </div>
@@ -1973,7 +1977,7 @@
         </div>
         <button class="log-theme-link" type="button" data-act="theme">切换界面主题</button>
         ${me() && !me().bankrupt && g.phase !== 'ended' ? `<button class="surrender-btn" type="button" data-act="surrender" ${g.auction ? 'disabled' : ''}>认输 · 宣布破产</button>` : ''}
-        <p class="log-dash-note">回到自己的地产可加盖；存款利率随存款量浮动，贷款按 3% / 4.5% / 6% 阶梯计息。</p>
+        <p class="log-dash-note">回到自己的地产可加盖；存款利率随存款量浮动，贷款按 2% / 3% / 4.5% 阶梯计息。</p>
       </div>`;
   }
 
@@ -2003,8 +2007,8 @@
           </div>
           <div class="bank-rate-cell loan">
             <span>贷款利率</span>
-            <b>${bank.loanLabel || '3–6%'}</b>
-            <small>阶梯 · 逾期 ${pct(bank.overdueRate || 0.08)}</small>
+            <b>${bank.loanLabel || '2–4.5%'}</b>
+            <small>阶梯 · 欠息 ${pct(bank.overdueRate || 0.05)}</small>
           </div>
         </div>
         <div class="bank-dynamic">
@@ -2016,7 +2020,7 @@
           <div><span>我的现金</span><b>${money(p.cash)}</b></div>
           <div><span>我的存款</span><b class="green">${money(p.deposit)}</b></div>
           <div><span>贷款本金</span><b class="${p.loan ? 'red' : ''}">${money(p.loan)}</b></div>
-          <div><span>救济贷（1%）</span><b class="${p.relief ? 'red' : ''}">${money(p.relief || 0)}</b></div>
+          <div><span>救济贷（2%）</span><b class="${p.relief ? 'red' : ''}">${money(p.relief || 0)}</b></div>
           <div><span>欠息</span><b class="${p.arrears ? 'red' : ''}">${money(p.arrears || 0)}</b></div>
           <div><span>可借额度</span><b>${money(p.borrowable)}</b></div>
           <div><span>我的贷款利率</span><b class="${p.loanOverdue ? 'red' : ''}">${p.loan > 0 ? pct(p.loanRate) : '—'}${p.loanOverdue ? ' · 欠息' : ''}</b></div>
@@ -2025,10 +2029,10 @@
           <button class="btn btn-primary btn-sm" type="button" data-act="openBank" data-mode="deposit" ${normalBank ? '' : 'disabled'}>存款</button>
           <button class="btn btn-ghost btn-sm" type="button" data-act="openBank" data-mode="withdraw" ${canBank ? '' : 'disabled'}>取款</button>
           <button class="btn btn-dark btn-sm" type="button" data-act="openBank" data-mode="borrow" ${canBank ? '' : 'disabled'}>贷款</button>
-          ${normalBank && p.reliefEligible ? '<button class="btn btn-ghost btn-sm" type="button" data-act="openBank" data-mode="relief">救济贷 1%</button>' : ''}
+          ${normalBank && p.reliefEligible ? '<button class="btn btn-ghost btn-sm" type="button" data-act="openBank" data-mode="relief">救济贷 2%</button>' : ''}
           <button class="btn btn-ghost btn-sm" type="button" data-act="openBank" data-mode="repay" ${normalBank ? '' : 'disabled'}>还款</button>
         </div>
-        <p class="trade-note">贷款按余额阶梯计息：2 万以内 3%，2–5 万 4.5%，5 万以上 6%。利息每轮先从现金扣、再扣存款；不足部分记为欠息，欠息按 8% 计罚，本金不再滚利息。</p>
+        <p class="trade-note">贷款按余额阶梯计息：2 万以内 2%，2–5 万 3%，5 万以上 4.5%。利息在回合结束时先扣现金、再扣存款；不足部分记为欠息，欠息按 5% 计罚，本金不再滚利息。</p>
         ${bankAssets.length ? `
           <div class="bank-assets">
             <div class="bank-assets-head"><b>银行待售资产</b><span>${bankAssets.length} 处 · 落地可购买</span></div>
@@ -2451,6 +2455,11 @@
               <p class="draw-text">${esc(cardText)}</p>
             </div>
             <span class="draw-wait">${isMine ? '翻开后立即执行' : '等待对方翻开'}</span>
+            <div class="card-flip-cover ${chance ? 'chance' : 'fate'}">
+              <span>${chance ? 'CHANCE' : 'FATE'}</span>
+              <b>${chance ? '?' : '命'}</b>
+              <small>${chance ? '机会' : '命运'}</small>
+            </div>
           </div>
           <div class="draw-owner"><i style="--player-color:${esc(p ? p.color : '#c95347')}">${esc(p ? p.emoji : '?')}</i>${esc(p ? p.name : '')}</div>
         </div>`,
@@ -2804,9 +2813,9 @@
     const modeMeta = {
       deposit: { title: '存入现金', hint: `存款每轮按当前 ${pct(bank.depositRate)} 利率生息，资金进入银行可贷资金池。`, action: 'bankDeposit', min: 100, step: BANK_STEP },
       withdraw: { title: '取回存款', hint: '取款会减少银行可贷资金；若资金已被贷出，可能暂时无法取出。', action: 'bankWithdraw', min: 1, step: 1 },
-      borrow: { title: '申请贷款', hint: '贷款按余额阶梯计息：2 万以内 3%，2–5 万 4.5%，5 万以上 6%。利息每轮从现金/存款扣；不足记欠息，按 8% 计罚。', action: 'bankBorrow', min: BANK_MIN_LOAN, step: BANK_STEP },
-      relief: { title: '申请救济贷', hint: '仅限当前净资产最低、无欠息且未使用过救济贷的玩家；1% / 轮，最高 ¥30,000，每局一次。', action: 'bankRelief', min: 1000, step: 1000 },
-      repay: { title: '偿还贷款', hint: '还款优先冲抵欠息，再冲抵本金；本金可以继续欠着，不会被强制平账。欠息按 8% 计罚。', action: 'bankRepay', min: 100, step: 1 }
+      borrow: { title: '申请贷款', hint: '贷款按余额阶梯计息：2 万以内 2%，2–5 万 3%，5 万以上 4.5%。利息在回合结束时从现金/存款扣；不足记欠息，按 5% 单利计罚。', action: 'bankBorrow', min: BANK_MIN_LOAN, step: BANK_STEP },
+      relief: { title: '申请救济贷', hint: '仅限当前净资产最低、无欠息且未使用过救济贷的玩家；2% / 轮，最高 ¥30,000，每局一次。', action: 'bankRelief', min: 1000, step: 1000 },
+      repay: { title: '偿还贷款', hint: '还款优先冲抵欠息，再冲抵本金；本金可以继续欠着，不会被强制平账。欠息按 5% 计罚。', action: 'bankRepay', min: 100, step: 1 }
     }[mode] || {};
     const max = Math.max(0, Math.floor(bankMaxFor(mode)));
     const auctionBank = g.phase === 'auction' && ['withdraw', 'borrow'].includes(mode);
@@ -2820,15 +2829,15 @@
       body: `
         <div class="bank-live-rates">
           <div><span>存款利率</span><b>${pct(bank.depositRate)}</b><small>每轮</small></div>
-          <div><span>贷款利率</span><b>${bank.loanLabel || '3–6%'}</b><small>阶梯 · 逾期 ${pct(bank.overdueRate || 0.08)}</small></div>
+          <div><span>贷款利率</span><b>${bank.loanLabel || '2–4.5%'}</b><small>阶梯 · 欠息 ${pct(bank.overdueRate || 0.05)}</small></div>
           <p>${esc(bank.note || '利率随银行存款动态浮动。')}</p>
         </div>
         <div class="bank-modal-grid">
           <div class="bank-stat"><span>现金</span><b>${money(p.cash)}</b></div>
           <div class="bank-stat"><span>存款</span><b class="green">${money(p.deposit)}</b></div>
           <div class="bank-stat"><span>贷款本金</span><b class="${p.loan ? 'red' : ''}">${money(p.loan)}</b></div>
-          <div class="bank-stat"><span>救济贷（1%）</span><b class="${p.relief ? 'red' : ''}">${money(p.relief || 0)}</b></div>
-          <div class="bank-stat"><span>欠息（8% 计罚）</span><b class="${p.arrears ? 'red' : ''}">${money(p.arrears || 0)}</b></div>
+          <div class="bank-stat"><span>救济贷（2%）</span><b class="${p.relief ? 'red' : ''}">${money(p.relief || 0)}</b></div>
+          <div class="bank-stat"><span>欠息（5% 计罚）</span><b class="${p.arrears ? 'red' : ''}">${money(p.arrears || 0)}</b></div>
           <div class="bank-stat"><span>可借额度</span><b>${money(p.borrowable)}</b></div>
         </div>
         <div class="bank-mode-pills">
@@ -2846,7 +2855,7 @@
           </div>
         </div>
         <p class="modal-note">${modeMeta.hint}</p>
-        ${mode === 'borrow' ? `<div class="bank-warning">信用额度为净资产的 50%，保底 ¥60,000；同时受银行准备金 10% 与最高 ${money(bank.maxLoan || 100000)} 限制。阶梯利率 3% / 4.5% / 6%，利息从现金/存款扣，不足记欠息并按 8% 计罚。有未还贷款时不能向其他玩家转出现金。</div>` : ''}
+        ${mode === 'borrow' ? `<div class="bank-warning">信用额度为净资产的 50%，保底 ¥60,000；同时受银行准备金 10% 与最高 ${money(bank.maxLoan || 100000)} 限制。阶梯利率 2% / 3% / 4.5%，利息在回合结束时从现金/存款扣，不足记欠息并按 5% 单利计罚。有未还贷款时不能向其他玩家转出现金。</div>` : ''}
         ${mode === 'deposit' ? '<div class="bank-warning">存款利息每轮结算一次；存款会计入总资产，但不会立即产生现金。</div>' : ''}
       `,
       foot: `
@@ -2971,7 +2980,7 @@
           <div class="deed-stat"><span>总资产</span><b>${money(p.netWorth)}</b></div>
           <div class="deed-stat"><span>银行存款</span><b>${money(p.deposit)}</b></div>
           <div class="deed-stat"><span>贷款本金</span><b>${money(p.loan)}</b></div>
-          <div class="deed-stat"><span>救济贷（1%）</span><b>${money(p.relief || 0)}</b></div>
+          <div class="deed-stat"><span>救济贷（2%）</span><b>${money(p.relief || 0)}</b></div>
           <div class="deed-stat"><span>欠息</span><b class="${p.arrears ? 'red' : ''}">${money(p.arrears || 0)}</b></div>
           <div class="deed-stat"><span>出狱卡</span><b>${p.getOutCards || 0} 张</b></div>
           <div class="deed-stat"><span>地产 / 车站 / 公用</span><b>${typeCounts.property} / ${typeCounts.station} / ${typeCounts.utility}</b></div>
@@ -3067,7 +3076,7 @@
             <p>Any player can propose a trade in a normal phase: cash plus property, with up to 80 characters of message. Built property can be sold together with its buildings; mortgaged property transfers with its mortgage.</p>
           </section>
           <section class="help-section"><h4><i>04</i> City Bank</h4>
-            <p>Deposit rates float with total deposits. Loan rates are tiered by outstanding principal: <b>3% up to 20k, 4.5% for 20–50k, 6% above 50k</b> per round. Interest is deducted from cash, then savings; any shortfall becomes arrears and is charged 8% per round. Principal is never force-settled and interest is not added to principal.</p>
+            <p>Deposit rates float with total deposits. Loan rates are tiered by outstanding principal: <b>2% up to 20k, 3% for 20–50k, 4.5% above 50k</b> per round. Interest is settled at the end of the turn from cash, then savings; any shortfall becomes arrears and is charged 5% simple interest. Principal is never force-settled and interest is not added to principal.</p>
             <p>Borrowing is capped by net worth, 10% of the bank reserve, and ¥100,000. While you have a loan, you cannot transfer cash to another player through a trade. The bank-owned assets list shows recovered properties; land on one to buy it and rebuild.</p>
           </section>
           <section class="help-section"><h4><i>05</i> Chance, Fate & special tiles</h4>
@@ -3107,7 +3116,7 @@
             <p>Любой игрок может предложить сделку в обычной фазе: деньги плюс недвижимость, сообщение до 80 символов. Застроенный объект продаётся вместе с постройками; заложенный — вместе с залогом.</p>
           </section>
           <section class="help-section"><h4><i>04</i> Городской банк</h4>
-            <p>Ставка по вкладам зависит от суммы вкладов. Кредит считается ступенями: <b>3% до 20 тыс., 4,5% на 20–50 тыс., 6% свыше 50 тыс.</b> за раунд. Проценты списываются с наличных, затем с вклада; недостаток становится задолженностью с 8% за раунд. Основной долг не взыскивается принудительно, проценты не добавляются к нему.</p>
+            <p>Ставка по вкладам зависит от суммы вкладов. Кредит считается ступенями: <b>2% до 20 тыс., 3% на 20–50 тыс., 4,5% свыше 50 тыс.</b> за раунд. Проценты списываются в конце хода с наличных, затем с вклада; недостаток становится задолженностью с 5% простых. Основной долг не взыскивается принудительно, проценты не добавляются к нему.</p>
             <p>Кредит ограничен капиталом, 10% резерва банка и ¥100,000. При наличии кредита нельзя передавать наличные другому игроку через сделку. В списке активов банка видны изъятые объекты; остановитесь на них, чтобы купить и застроить заново.</p>
           </section>
           <section class="help-section"><h4><i>05</i> Шанс, Судьба и особые клетки</h4>
@@ -3163,8 +3172,8 @@
           </section>
           <section class="help-section">
             <h4><i>04</i> 城市银行</h4>
-            <p>银行提供存款、取款、贷款和还款。存款利率随存款总量浮动：存款越少，银行越愿意提高利率吸储。贷款按余额阶梯计息：<b>2 万以内 3%，2–5 万 4.5%，5 万以上 6%</b>。利息每轮先从现金扣、再扣存款；不足部分记为<b>欠息</b>，欠息按 <b>8%</b> 计罚，且不能再借新贷款。本金不会强制平账，也不会把利息滚入本金。</p>
-            <p>贷款额度为净资产的 50%，<b>保底 ¥60,000</b>，同时受银行准备金 10% 与最高 ¥100,000 限制。有未还贷款时不能通过交易向其他玩家转出现金，防止“套现后认输”。房主可在开局前把银行准备金设为 <b>¥50,000–¥2,000,000</b>；系统会按棋盘城市数量给出建议：小棋盘 70 万、中棋盘 80 万、大棋盘 100 万。购买土地、拍卖与建造费用进入银行。债务处理时可以向银行取款或借款自救。当前净资产最低、无欠息且未使用过救济贷的玩家，可申请一次 <b>1% / 轮、最高 ¥30,000</b> 的救济贷。</p>
+            <p>银行提供存款、取款、贷款和还款。存款利率随存款总量浮动：存款越少，银行越愿意提高利率吸储。贷款按余额阶梯计息：<b>2 万以内 2%，2–5 万 3%，5 万以上 4.5%</b>。利息在回合结束时先扣现金、再扣存款；不足部分记为<b>欠息</b>，欠息按 <b>5%</b> 单利计罚，且不能再借新贷款。本金不会强制平账，也不会把利息滚入本金。</p>
+            <p>贷款额度为净资产的 50%，<b>保底 ¥60,000</b>，同时受银行准备金 10% 与最高 ¥100,000 限制。有未还贷款时不能通过交易向其他玩家转出现金，防止“套现后认输”。房主可在开局前把银行准备金设为 <b>¥50,000–¥2,000,000</b>；系统会按棋盘城市数量给出建议：小棋盘 70 万、中棋盘 80 万、大棋盘 100 万。购买土地、拍卖与建造费用进入银行。债务处理时可以向银行取款或借款自救。当前净资产最低、无欠息且未使用过救济贷的玩家，可申请一次 <b>2% / 轮、最高 ¥30,000</b> 的救济贷。</p>
           </section>
           <section class="help-section">
             <h4><i>05</i> 机会、命运与特殊格</h4>
@@ -3879,3 +3888,8 @@
 
   init();
 })();
+
+
+
+
+

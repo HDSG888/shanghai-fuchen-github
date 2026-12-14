@@ -1,4 +1,4 @@
-'use strict';
+﻿'use strict';
 
 const D = require('../public/data.js');
 
@@ -105,6 +105,7 @@ function createGame(options, rng) {
     loan: 0,
     relief: 0,
     arrears: 0,
+    arrearsBase: 0,
     reliefUsed: false,
     position: 0,
     inJail: false,
@@ -234,12 +235,12 @@ function bankLiquidity(game) {
 }
 
 const LOAN_TIERS = [
-  { limit: 20000, rate: 0.03 },
-  { limit: 50000, rate: 0.045 },
-  { limit: Infinity, rate: 0.06 }
+  { limit: 20000, rate: 0.02 },
+  { limit: 50000, rate: 0.03 },
+  { limit: Infinity, rate: 0.045 }
 ];
-const LOAN_OVERDUE_RATE = 0.08;
-const RELIEF_RATE = 0.01;
+const LOAN_OVERDUE_RATE = 0.05;
+const RELIEF_RATE = 0.02;
 const RELIEF_MAX = 30000;
 
 function loanInterestFor(balance, overdue) {
@@ -305,17 +306,17 @@ function bankRates(game) {
   const supply = deposits + game.bank.reserve * 0.15;
   const utilization = supply > 0 ? loans / supply : 0;
   const depositRelief = Math.min(1, deposits / 40000);
-  let depositRate = 0.035 - 0.02 * depositRelief;
-  depositRate = Math.min(0.035, Math.max(0.015, roundQuarter(depositRate)));
+  let depositRate = 0.02 - 0.0125 * depositRelief;
+  depositRate = Math.min(0.02, Math.max(0.0075, roundQuarter(depositRate)));
   const loanRate = LOAN_TIERS[2].rate;
-  let note = '贷款按阶梯计息：2 万以内 3%，2–5 万 4.5%，5 万以上 6%；欠息按 8% 计罚。';
-  if (deposits < 10000) note = '存款偏少，银行提高存款利率吸储；贷款按 3% / 4.5% / 6% 阶梯计息。';
-  else if (deposits >= 40000) note = '存款充裕，银行下调存款利率；贷款按 3% / 4.5% / 6% 阶梯计息。';
+  let note = '贷款按阶梯计息：2 万以内 2%，2–5 万 3%，5 万以上 4.5%；欠息按 5% 单利计罚。';
+  if (deposits < 10000) note = '存款偏少，银行提高存款利率吸储；贷款按 2% / 3% / 4.5% 阶梯计息。';
+  else if (deposits >= 40000) note = '存款充裕，银行下调存款利率；贷款按 2% / 3% / 4.5% 阶梯计息。';
   else if (deposits >= 20000) note = '存款稳步增长，存款利率温和下调；贷款按阶梯计息。';
   return {
     depositRate,
     loanRate,
-    loanLabel: '3–6%',
+    loanLabel: '2–4.5%',
     loanTiers: LOAN_TIERS,
     overdueRate: LOAN_OVERDUE_RATE,
     deposits,
@@ -707,38 +708,6 @@ function processRoundStartEconomy(game) {
         addLog(game, 'bank', `${player.name} 的存款产生利息 ${formatMoney(interest)}，存款增至 ${formatMoney(player.deposit)}。`);
       }
     }
-    if (player.loan > 0 || (player.relief || 0) > 0 || (player.arrears || 0) > 0) {
-      if (player.arrears > 0) {
-        const penalty = roundUp(player.arrears * LOAN_OVERDUE_RATE);
-        player.arrears += penalty;
-        player.stats.loanInterest += penalty;
-        addLog(game, 'danger', `${player.name} 的欠息按 8% 计罚 ${formatMoney(penalty)}，欠息增至 ${formatMoney(player.arrears)}。`);
-      }
-      const normalInterest = loanInterestFor(player.loan, false);
-      const reliefInterest = roundUp((player.relief || 0) * RELIEF_RATE);
-      const interest = normalInterest + reliefInterest;
-      if (interest > 0) {
-        let left = interest;
-        const cashPaid = Math.min(player.cash, left);
-        player.cash -= cashPaid;
-        left -= cashPaid;
-        let depositPaid = 0;
-        if (left > 0) {
-          depositPaid = Math.min(player.deposit, left);
-          player.deposit -= depositPaid;
-          left -= depositPaid;
-        }
-        if (left > 0) {
-          player.arrears += left;
-          addLog(game, 'danger', `${player.name} 的贷款/救济贷利息 ${formatMoney(interest)}，现金与存款不足，新增欠息 ${formatMoney(left)}。`);
-        } else {
-          addLog(game, 'bank', `${player.name} 支付贷款利息 ${formatMoney(interest)}（现金 ${formatMoney(cashPaid)} · 存款 ${formatMoney(depositPaid)}）${reliefInterest ? `，其中救济贷 1% 利息 ${formatMoney(reliefInterest)}` : ''}。`);
-        }
-        game.bank.reserve += interest - left;
-        player.stats.loanInterest += interest - left;
-      }
-      player.stats.peakDebt = Math.max(player.stats.peakDebt || 0, player.loan + (player.relief || 0) + (player.arrears || 0));
-    }
     const utilities = ownedTilesOfType(game, player.id, 'utility')
       .filter((tile) => !game.properties[tile.i].mortgaged);
     if (utilities.length) {
@@ -752,6 +721,50 @@ function processRoundStartEconomy(game) {
       );
     }
   });
+}
+
+function addArrears(player, amount) {
+  const value = Math.max(0, Math.round(amount));
+  if (!value) return;
+  player.arrears = (player.arrears || 0) + value;
+  player.arrearsBase = (player.arrearsBase || 0) + value;
+}
+
+function processPlayerDebtSettlement(game, player) {
+  if (!player || player.bankrupt) return;
+  if ((player.arrears || 0) > 0) {
+    const base = Math.max(0, player.arrearsBase || 0) || player.arrears;
+    const penalty = roundUp(base * LOAN_OVERDUE_RATE);
+    if (penalty > 0) {
+      player.arrears += penalty;
+      player.stats.loanInterest += penalty;
+      addLog(game, 'danger', `${player.name} 的欠息按 5% 单利计罚 ${formatMoney(penalty)}，欠息增至 ${formatMoney(player.arrears)}。`);
+    }
+  }
+  const normalInterest = loanInterestFor(player.loan, false);
+  const reliefInterest = roundUp((player.relief || 0) * RELIEF_RATE);
+  const interest = normalInterest + reliefInterest;
+  if (interest > 0) {
+    let left = interest;
+    const cashPaid = Math.min(player.cash, left);
+    player.cash -= cashPaid;
+    left -= cashPaid;
+    let depositPaid = 0;
+    if (left > 0) {
+      depositPaid = Math.min(player.deposit, left);
+      player.deposit -= depositPaid;
+      left -= depositPaid;
+    }
+    if (left > 0) {
+      addArrears(player, left);
+      addLog(game, 'danger', `${player.name} 的贷款/救济贷利息 ${formatMoney(interest)}，现金与存款不足，新增欠息 ${formatMoney(left)}。`);
+    } else {
+      addLog(game, 'bank', `${player.name} 支付贷款利息 ${formatMoney(interest)}（现金 ${formatMoney(cashPaid)} · 存款 ${formatMoney(depositPaid)}）${reliefInterest ? `，其中救济贷 2% 利息 ${formatMoney(reliefInterest)}` : ''}。`);
+    }
+    game.bank.reserve += interest - left;
+    player.stats.loanInterest += interest - left;
+  }
+  player.stats.peakDebt = Math.max(player.stats.peakDebt || 0, player.loan + (player.relief || 0) + (player.arrears || 0));
 }
 
 function advanceTurn(game) {
@@ -1206,6 +1219,7 @@ function returnAssetsToBank(game, player) {
   player.loan = 0;
   player.relief = 0;
   player.arrears = 0;
+  player.arrearsBase = 0;
   player.reliefUsed = false;
 
   const owned = game.board.filter((tile) => {
@@ -1306,6 +1320,7 @@ function endTurnAction(game, playerId) {
   } else if (game.turn.extraRoll && game.phase === 'awaitRoll') {
     addLog(game, 'turn', `${player.name} 放弃了双骰奖励。`);
   }
+  processPlayerDebtSettlement(game, player);
   advanceTurn(game);
 }
 
@@ -1484,7 +1499,7 @@ function bankReliefAction(game, playerId, payload) {
   player.reliefUsed = true;
   player.stats.reliefTaken = (player.stats.reliefTaken || 0) + amount;
   player.stats.peakDebt = Math.max(player.stats.peakDebt || 0, player.loan + player.relief + (player.arrears || 0));
-  addLog(game, 'bank', `${player.name} 获得 1% 救济贷 ${formatMoney(amount)}，当前救济贷 ${formatMoney(player.relief)}。`);
+  addLog(game, 'bank', `${player.name} 获得 2% 救济贷 ${formatMoney(amount)}，当前救济贷 ${formatMoney(player.relief)}。`);
 }
 
 function bankRepayAction(game, playerId, payload) {
@@ -1497,6 +1512,7 @@ function bankRepayAction(game, playerId, payload) {
   player.cash -= amount;
   const toArrears = Math.min(player.arrears || 0, amount);
   player.arrears -= toArrears;
+  player.arrearsBase = Math.max(0, (player.arrearsBase || 0) - Math.min(player.arrearsBase || 0, toArrears));
   const afterArrears = amount - toArrears;
   const toRelief = Math.min(player.relief || 0, afterArrears);
   player.relief -= toRelief;
@@ -1660,6 +1676,7 @@ function forceEndTurn(game, playerId) {
   if (!['awaitRoll', 'awaitEnd'].includes(game.phase)) fail('当前阶段不能跳过。', 'BAD_PHASE');
   const player = requirePlayer(game, playerId);
   addLog(game, 'system', `房主跳过了 ${player.name} 的回合。`);
+  processPlayerDebtSettlement(game, player);
   advanceTurn(game);
 }
 
@@ -1830,3 +1847,5 @@ module.exports = {
   forceEndTurn,
   addLog
 };
+
+
