@@ -3502,6 +3502,44 @@
     renderModals();
   }
 
+  function toggleFeedback(force) {
+    const pop = $('#feedbackPop');
+    const button = $('.feedback-capsule');
+    if (!pop || !button) return;
+    const open = typeof force === 'boolean' ? force : pop.hidden;
+    pop.hidden = !open;
+    pop.classList.toggle('open', open);
+    button.setAttribute('aria-expanded', open ? 'true' : 'false');
+  }
+
+  function landingDeedPreview(index) {
+    const tile = D.BOARD[index];
+    if (!tile) return;
+    const group = tile.group ? D.GROUPS[tile.group] : null;
+    const rents = Array.isArray(tile.rent) ? tile.rent : null;
+    const root = $('#modalRoot');
+    if (!root) return;
+    root.innerHTML = modalShell({
+      eyebrow: 'LANDING · CITY DEED',
+      title: tile.name,
+      sub: `${group ? group.name + ' · ' : ''}${tile.type === 'property' ? '城市地产' : tile.type === 'station' ? '车站' : '公用事业'}`,
+      dismissible: true,
+      body: `
+        <div class="landing-deed-preview" style="--deed-color:${tile.color || group?.color || '#8a5a3b'}">
+          <div class="landing-deed-band"></div>
+          <div class="landing-deed-price">${money(tile.price)}</div>
+          <p>${group ? `集齐「${group.name}」同组地产且全部未抵押时，空地租金翻倍。` : '车站按持有数量收租；公用事业按骰子点数与持有数量收租。'}</p>
+          ${rents ? `<div class="landing-deed-rents">${rents.map((rent, i) => `<span><b>${['空地','木屋','洋房','别墅','庄园'][i]}</b>${money(rent)}</span>`).join('')}</div>` : ''}
+          <div class="landing-deed-facts">
+            <span>地价 <b>${money(tile.price)}</b></span>
+            <span>建造 <b>${tile.type === 'property' ? money(D.getBuildCost(tile)) : '不可建造'}</b></span>
+            <span>抵押 <b>${money(D.getMortgageValue(tile))}</b></span>
+          </div>
+        </div>`,
+      foot: '<button class="btn btn-primary" type="button" data-act="closeModal">知道了</button>'
+    });
+  }
+
   function copyText(text, message) {
     const done = () => {
       toast(message || '已复制到剪贴板。', 'success');
@@ -3531,9 +3569,22 @@
   }
 
   async function handleClick(event) {
+    if (!event.target.closest('.feedback-dock')) toggleFeedback(false);
     const el = event.target.closest('[data-act]');
     if (!el) return;
     const act = el.dataset.act;
+    if (act === 'feedback') {
+      toggleFeedback();
+      return;
+    }
+    if (act === 'copyEmail') {
+      copyText('by.hd@foxmail.com', '邮箱已复制。');
+      return;
+    }
+    if (act === 'landingDeed' || act === 'deedPreview') {
+      landingDeedPreview(Number(el.dataset.tile));
+      return;
+    }
     if (act === 'closeModal') {
       if (el.dataset.backdrop === '1' && event.target.closest('.modal-card')) return;
       closeManualModal();
