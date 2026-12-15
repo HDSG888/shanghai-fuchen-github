@@ -6,6 +6,7 @@ const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
 const Engine = require('./game/engine');
+const BotAI = require('./game/ai');
 const D = require('./public/data.js');
 
 const PORT = Number(process.env.PORT) || 8787;
@@ -14,6 +15,8 @@ const PUBLIC_DIR = path.join(__dirname, 'public');
 const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const MAX_PLAYERS = 6;
 const NAME_LIMIT = 12;
+const AI_TAKEOVER_SUFFIX = ' AI托管中';
+const AI_DIFFICULTY_VALUES = ['easy', 'standard', 'hard'];
 
 const SEAT_PROFILES = D.PLAYER_ICONS;
 
@@ -84,6 +87,113 @@ function nextSeat(room) {
   return -1;
 }
 
+function cleanAiDifficulty(value) {
+  const difficulty = String(value || 'standard');
+  return AI_DIFFICULTY_VALUES.includes(difficulty) ? difficulty : 'standard';
+}
+
+function nextBotName(room) {
+  const used = new Set(room.players.map((player) => player.name));
+  let index = 1;
+  while (used.has(`人机${index}`)) index += 1;
+  return `人机${index}`;
+}
+
+function makeBotPlayer(room) {
+  const seat = nextSeat(room);
+  const profile = firstFreeIcon(room);
+  const name = nextBotName(room);
+  return {
+    id: randomId('b'),
+    token: randomToken(),
+    name,
+    baseName: name,
+    seat,
+    iconId: profile.id,
+    color: profile.color,
+    emoji: profile.emoji,
+    device: 'desktop',
+    embedded: false,
+    ready: true,
+    online: true,
+    isBot: true,
+    aiManaged: false,
+    spectating: false,
+    joinedAt: Date.now(),
+    lastSeen: Date.now()
+  };
+}
+
+function ensureBaseName(player) {
+  if (player && !player.baseName) player.baseName = player.name;
+  return player ? player.baseName : '';
+}
+
+function setPlayerName(room, player, name) {
+  if (!player) return;
+  ensureBaseName(player);
+  player.name = name;
+  if (room.game) {
+    const gamePlayer = room.game.players.find((item) => item.id === player.id);
+    if (gamePlayer) gamePlayer.name = name;
+  }
+}
+
+function applyTakeoverName(room, player) {
+  if (!player || player.isBot) return;
+  ensureBaseName(player);
+  setPlayerName(room, player, `${player.baseName}${AI_TAKEOVER_SUFFIX}`);
+}
+
+function restorePlayerName(room, player) {
+  if (!player) return;
+  ensureBaseName(player);
+  setPlayerName(room, player, player.baseName);
+}
+
+function restoreHumanControl(room, player) {
+  if (!room || !player || player.isBot || player.spectating) return false;
+  if (!player.aiManaged) return false;
+  player.aiManaged = false;
+  restorePlayerName(room, player);
+  room.updatedAt = Date.now();
+  return true;
+}
+
+function handPlayerToAi(room, player) {
+  if (!room || !player || player.isBot || player.spectating) return false;
+  if (!room.game || room.game.phase === 'ended') return false;
+  if (!room.game.players.some((item) => item.id === player.id)) return false;
+  if (player.aiManaged) return false;
+  player.aiManaged = true;
+  applyTakeoverName(room, player);
+  room.updatedAt = Date.now();
+  return true;
+}
+
+function aiControlled(room, playerId) {
+  const player = room && room.players ? room.players.find((item) => item.id === playerId) : null;
+  return Boolean(player && (player.isBot || player.aiManaged));
+}
+
+function aiDifficultyFor(room, playerId) {
+  const player = room && room.players ? room.players.find((item) => item.id === playerId) : null;
+  if (!player) return 'standard';
+  if (player.isBot) return cleanAiDifficulty(room.aiDifficulty);
+  if (player.aiManaged && player.spectating) return cleanAiDifficulty(room.aiDifficulty);
+  return 'standard';
+}
+
+function activeGameActor(game) {
+  if (!game || game.phase === 'ended') return null;
+  if (game.phase === 'auction' && game.auction) return game.auction.turnId;
+  if (game.pending) {
+    if (game.pending.type === 'debt') return game.pending.debtorId || null;
+    if (game.pending.playerId) return game.pending.playerId;
+  }
+  return game.turn ? game.turn.playerId : null;
+}
+
 function clientMeta(body) {
   const source = body && typeof body === 'object' ? body : {};
   return {
@@ -100,6 +210,7 @@ function createRoom(hostName, client) {
     id: randomId('p'),
     token: randomToken(),
     name: cleanName(hostName, '房主'),
+    baseName: cleanName(hostName, '房主'),
     seat: 0,
     iconId: profile.id,
     color: profile.color,
@@ -108,6 +219,9 @@ function createRoom(hostName, client) {
     embedded: meta.embedded,
     ready: false,
     online: false,
+    isBot: false,
+    aiManaged: false,
+    spectating: false,
     joinedAt: Date.now(),
     lastSeen: Date.now()
   };
@@ -121,6 +235,10 @@ function createRoom(hostName, client) {
     nudgeAt: new Map(),
     chat: [],
     chatSeq: 0,
+    aiDifficulty: 'standard',
+    allowAllBots: false,
+    allBotsMode: false,
+    botTradeAttempts: new Map(),
     createdAt: Date.now(),
     updatedAt: Date.now(),
     clients: new Set(),
@@ -147,12 +265,14 @@ function markOnline(room, player) {
     clearTimeout(timer);
     room.offlineTimers.delete(player.id);
   }
+  let changed = restoreHumanControl(room, player);
   if (!player.online) {
     player.online = true;
     player.lastSeen = Date.now();
     room.updatedAt = Date.now();
-    broadcast(room);
+    changed = true;
   }
+  if (changed) broadcast(room);
 }
 
 function scheduleOffline(room, playerId) {
@@ -167,6 +287,7 @@ function scheduleOffline(room, playerId) {
     if (!player || !player.online) return;
     player.online = false;
     player.lastSeen = Date.now();
+    handPlayerToAi(room, player);
     room.updatedAt = Date.now();
     broadcast(room);
   }, 4500);
@@ -203,6 +324,9 @@ function publicLobbyPlayers(room) {
       embedded: Boolean(p.embedded),
       ready: Boolean(p.ready),
       online: Boolean(p.online),
+      isBot: Boolean(p.isBot),
+      aiManaged: Boolean(p.aiManaged),
+      spectating: Boolean(p.spectating),
       isHost: p.id === room.hostId
     }));
 }
@@ -222,6 +346,9 @@ function buildPublicState(room) {
         online: Boolean(lobbyPlayer && lobbyPlayer.online),
         device: lobbyPlayer ? (lobbyPlayer.device || 'desktop') : 'desktop',
         embedded: Boolean(lobbyPlayer && lobbyPlayer.embedded),
+        isBot: Boolean(lobbyPlayer && lobbyPlayer.isBot),
+        aiManaged: Boolean(lobbyPlayer && lobbyPlayer.aiManaged),
+        spectating: Boolean(lobbyPlayer && lobbyPlayer.spectating),
         isHost: p.id === room.hostId
       };
     });
@@ -236,11 +363,19 @@ function buildPublicState(room) {
     players,
     game,
     chat: room.chat || [],
+    aiDifficulty: cleanAiDifficulty(room.aiDifficulty),
+    allowAllBots: Boolean(room.allowAllBots),
+    allBotsMode: Boolean(room.allBotsMode),
     serverTime: Date.now(),
     canStart:
       room.phase === 'lobby' &&
       room.players.length >= 2 &&
-      room.players.every((p) => p.online && p.ready)
+      room.players.every((p) => p.online && p.ready),
+    canStartAllBots:
+      room.phase === 'lobby' &&
+      Boolean(room.allowAllBots) &&
+      room.players.length >= 2 &&
+      room.players.some((p) => p.isBot)
   };
 }
 
@@ -292,6 +427,98 @@ function autoAct(room) {
     // A timeout that cannot be auto-resolved should not crash the room loop.
     return false;
   }
+}
+
+function performBotAction(room, playerId, action, payload) {
+  const game = room.game;
+  if (!game || game.phase === 'ended') return false;
+  try {
+    Engine.perform(game, playerId, action, payload || {}, rng);
+    room.updatedAt = Date.now();
+    syncRoomPhase(room);
+    if (room.phase === 'ended' && !game.endedAt) game.endedAt = Date.now();
+    if (game.phase !== 'ended' && game.turn && game.turn.playerId === playerId) {
+      game.turn.startedAt = Date.now();
+    }
+    broadcast(room);
+    return true;
+  } catch (err) {
+    return false;
+  }
+}
+
+function fallbackBotAction(game, playerId) {
+  if (!game) return null;
+  if (game.pending) {
+    if (game.pending.type === 'purchase') return { action: 'decline', payload: {} };
+    if (game.pending.type === 'upgrade') return { action: 'skipUpgrade', payload: {} };
+    if (game.pending.type === 'card') {
+      return { action: game.pending.revealed ? 'cardAck' : 'cardReveal', payload: {} };
+    }
+    if (game.pending.type === 'rent') return { action: 'payRent', payload: {} };
+    if (game.pending.type === 'debt') return { action: 'bankrupt', payload: {} };
+    return null;
+  }
+  if (game.phase === 'awaitRoll') return { action: 'roll', payload: {} };
+  if (game.phase === 'awaitEnd') return { action: 'endTurn', payload: {} };
+  return null;
+}
+
+function botTradeResponseStep(room) {
+  const game = room.game;
+  if (!game || game.phase === 'ended') return false;
+  const candidates = game.players.filter((player) => !player.bankrupt && aiControlled(room, player.id));
+  for (const player of candidates) {
+    const choice = BotAI.chooseTradeResponse(game, player.id, aiDifficultyFor(room, player.id));
+    if (!choice) continue;
+    if (performBotAction(room, player.id, choice.action, choice.payload)) return true;
+    if (choice.action === 'tradeAccept') {
+      const fallback = { action: 'tradeReject', payload: { id: choice.payload.id } };
+      if (performBotAction(room, player.id, fallback.action, fallback.payload)) return true;
+    }
+  }
+  return false;
+}
+
+function botProposalStep(room) {
+  const game = room.game;
+  if (!game || game.phase !== 'awaitEnd' || game.pending || game.auction) return false;
+  const actor = game.turn && game.turn.playerId;
+  if (!actor || !aiControlled(room, actor)) return false;
+  const difficulty = aiDifficultyFor(room, actor);
+  const cfg = BotAI.configFor(difficulty);
+  if (!cfg.proposalInterval) return false;
+  const last = room.botTradeAttempts.get(actor) || {};
+  if (cfg.proposalInterval === 'round' && last.round === game.round) return false;
+  if (cfg.proposalInterval === 'turn' && last.turn === game.turnCount) return false;
+  room.botTradeAttempts.set(actor, {
+    round: game.round,
+    turn: game.turnCount
+  });
+  const choice = BotAI.chooseTradeProposal(game, actor, difficulty);
+  if (!choice) return false;
+  return performBotAction(room, actor, choice.action, choice.payload);
+}
+
+function botActionStep(room) {
+  const game = room.game;
+  if (!game || game.phase === 'ended') return false;
+  const actor = activeGameActor(game);
+  if (!actor || !aiControlled(room, actor)) return false;
+  const difficulty = aiDifficultyFor(room, actor);
+  const choice = BotAI.chooseAction(game, actor, difficulty);
+  if (choice && performBotAction(room, actor, choice.action, choice.payload)) return true;
+  const fallback = fallbackBotAction(game, actor);
+  if (fallback && performBotAction(room, actor, fallback.action, fallback.payload)) return true;
+  return false;
+}
+
+function stepBotRoom(room) {
+  if (!room || !room.game || room.phase !== 'playing' || room.game.phase === 'ended') return;
+  if (!room.game.players.some((player) => !player.bankrupt && aiControlled(room, player.id))) return;
+  if (botTradeResponseStep(room)) return;
+  if (botProposalStep(room)) return;
+  botActionStep(room);
 }
 
 function closeRoom(room, message) {
@@ -374,6 +601,7 @@ function validateRoomAction(room, token) {
   if (!player) throw new HttpError(403, '房间或身份已失效，请重新加入。', 'AUTH');
   player.lastSeen = Date.now();
   player.online = true;
+  restoreHumanControl(room, player);
   return player;
 }
 
@@ -432,15 +660,44 @@ function syncRoomPhase(room) {
   }
 }
 
-function startGame(room) {
+function startGame(room, options) {
   if (room.phase !== 'lobby') throw new HttpError(400, '游戏已经开始。');
+  const allBots = Boolean(options && options.allBots);
+  if (allBots) {
+    if (!room.allowAllBots) throw new HttpError(400, '该房间尚未允许全人机观战。', 'ALL_BOTS_LOCKED');
+    if (!room.players.some((p) => p.isBot)) {
+      throw new HttpError(400, '全人机观战至少需要添加一名人机玩家。', 'NEED_BOT');
+    }
+  }
   if (room.players.length < 2) throw new HttpError(400, '至少需要 2 名玩家才能开始。');
   const limit = Math.min(MAX_PLAYERS, maxPlayersFor(room));
   if (room.players.length > limit) throw new HttpError(400, `当前棋盘最多 ${limit} 名玩家。`);
-  const offline = room.players.filter((p) => !p.online);
-  if (offline.length) throw new HttpError(400, `${offline.map((p) => p.name).join('、')} 尚未连接。`);
-  const notReady = room.players.filter((p) => !p.ready);
-  if (notReady.length) throw new HttpError(400, `${notReady.map((p) => p.name).join('、')} 还未准备。`);
+  if (!allBots) {
+    const offline = room.players.filter((p) => !p.online);
+    if (offline.length) throw new HttpError(400, `${offline.map((p) => p.name).join('、')} 尚未连接。`);
+    const notReady = room.players.filter((p) => !p.ready);
+    if (notReady.length) throw new HttpError(400, `${notReady.map((p) => p.name).join('、')} 还未准备。`);
+  }
+  room.players.forEach((p) => {
+    if (p.isBot) {
+      p.online = true;
+      p.ready = true;
+      p.aiManaged = false;
+      p.spectating = false;
+      return;
+    }
+    if (allBots) {
+      p.aiManaged = true;
+      p.spectating = true;
+      applyTakeoverName(room, p);
+    } else {
+      p.aiManaged = false;
+      p.spectating = false;
+      restorePlayerName(room, p);
+    }
+  });
+  room.allBotsMode = allBots;
+  room.botTradeAttempts = new Map();
 
   room.game = Engine.createGame(
     {
@@ -487,6 +744,41 @@ async function handleLobbyAction(room, player, action, payload) {
     }
     room.settings = next;
     room.updatedAt = Date.now();
+    return;
+  }
+
+  if (action === 'lobby.aiDifficulty') {
+    if (room.phase !== 'lobby') throw new HttpError(400, '游戏已经开始。');
+    requireHost(room, player);
+    room.aiDifficulty = cleanAiDifficulty(payload && payload.difficulty);
+    room.updatedAt = Date.now();
+    return;
+  }
+
+  if (action === 'lobby.addBot') {
+    if (room.phase !== 'lobby') throw new HttpError(400, '游戏已经开始。');
+    requireHost(room, player);
+    const limit = Math.min(MAX_PLAYERS, maxPlayersFor(room));
+    if (room.players.length >= limit) {
+      throw new HttpError(400, `当前棋盘最多 ${limit} 名玩家。`, 'FULL');
+    }
+    const bot = makeBotPlayer(room);
+    room.players.push(bot);
+    room.updatedAt = Date.now();
+    return;
+  }
+
+  if (action === 'lobby.unlockAllBots') {
+    if (room.phase !== 'lobby') throw new HttpError(400, '游戏已经开始。');
+    requireHost(room, player);
+    room.allowAllBots = true;
+    room.updatedAt = Date.now();
+    return;
+  }
+
+  if (action === 'lobby.startAllBots') {
+    requireHost(room, player);
+    startGame(room, { allBots: true });
     return;
   }
 
@@ -538,9 +830,21 @@ async function handleLobbyAction(room, player, action, payload) {
     if (room.phase !== 'ended') throw new HttpError(400, '本局尚未结束。');
     room.game = null;
     room.phase = 'lobby';
+    room.allBotsMode = false;
+    room.botTradeAttempts = new Map();
     room.players.forEach((p) => {
+      if (p.isBot) {
+        p.ready = true;
+        p.online = true;
+        p.aiManaged = false;
+        p.spectating = false;
+        return;
+      }
       p.ready = false;
       p.online = room.connectionCounts.get(p.id) > 0;
+      p.aiManaged = false;
+      p.spectating = false;
+      restorePlayerName(room, p);
     });
     room.updatedAt = Date.now();
     return;
@@ -553,6 +857,9 @@ async function handleGameAction(room, player, action, payload) {
   if (!room.game) throw new HttpError(400, '游戏尚未开始。');
   if (room.phase === 'ended' || room.game.phase === 'ended') {
     throw new HttpError(400, '本局已经结束。', 'GAME_OVER');
+  }
+  if (player.isBot || player.aiManaged || player.spectating) {
+    throw new HttpError(400, '当前座位由 AI 操作，或你正在观战。', 'AI_CONTROLLED');
   }
 
   if (action === 'hostSkip') {
@@ -663,6 +970,9 @@ async function handleJoin(req, res) {
     embedded: meta.embedded,
     ready: false,
     online: false,
+    isBot: false,
+    aiManaged: false,
+    spectating: false,
     joinedAt: Date.now(),
     lastSeen: Date.now()
   };
@@ -685,6 +995,7 @@ async function handleResume(req, res) {
   const player = getPlayer(room, body.token);
   if (!player) throw new HttpError(403, '身份已失效，请重新加入。', 'AUTH');
   player.lastSeen = Date.now();
+  restoreHumanControl(room, player);
   json(res, 200, {
     ok: true,
     playerId: player.id,
@@ -894,6 +1205,13 @@ server.listen(PORT, HOST, () => {
   console.log('  按 Ctrl+C 停止服务。\n');
 });
 
+const botTimer = setInterval(() => {
+  rooms.forEach((room) => {
+    stepBotRoom(room);
+  });
+}, 500);
+if (botTimer.unref) botTimer.unref();
+
 const turnTimer = setInterval(() => {
   rooms.forEach((room) => {
     const game = room.game;
@@ -909,7 +1227,7 @@ if (turnTimer.unref) turnTimer.unref();
 const cleanup = setInterval(() => {
   const now = Date.now();
   rooms.forEach((room, code) => {
-    const anyOnline = room.players.some((p) => p.online);
+    const anyOnline = room.players.some((p) => !p.isBot && p.online);
     const staleHours = room.phase === 'lobby' ? 12 : 24;
     if (!anyOnline && now - room.updatedAt > staleHours * 3600 * 1000) {
       room.clients.forEach((c) => {

@@ -5242,6 +5242,24 @@ html[data-device="mobile"] .topbar .more-menu {
 .trade-offer.outgoing { border-color: rgba(60, 140, 180, .22); }
 .trade-offer.watching { opacity: .82; }
 
+/* AI players and all-bot spectator controls. */
+.lobby-bot-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 8px 0 2px;
+  padding: 8px 10px;
+  border: 1px solid rgba(25, 51, 46, .1);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, .28);
+}
+.lobby-bot-row > div { display: flex; flex-direction: column; gap: 2px; }
+.lobby-bot-row b { color: #3f5348; font-size: 10px; }
+.lobby-bot-row span { color: #887b64; font-size: 8px; }
+.lobby-bot-row .btn { flex: none; }
+.ai-setting .setting-hint { margin-top: 4px; }
+
 /* Player row hierarchy: status/debt chips live under the location line. */
 .player-row.has-nudge { grid-template-columns: 30px minmax(0, 1fr) auto 24px; }
 .player-tag-line {

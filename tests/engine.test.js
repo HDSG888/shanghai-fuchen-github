@@ -3,6 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const Engine = require('../game/engine');
+const BotAI = require('../game/ai');
 const D = require('../public/data');
 
 function makeGame(count, settings) {
@@ -1067,6 +1068,61 @@ test('多笔交易可以按编号分别拒绝或取消', () => {
   const secondId = game.trades[0].id;
   perform(game, 'c', 'tradeCancel', { id: secondId });
   assert.equal(game.trades.length, 0);
+});
+
+test('三档人机的交易主动性不同', () => {
+  const standardGame = makeGame(2);
+  const groups = new Map();
+  standardGame.board.forEach((tile) => {
+    if (tile.type !== 'property') return;
+    if (!groups.has(tile.group)) groups.set(tile.group, []);
+    groups.get(tile.group).push(tile);
+  });
+  const group = [...groups.values()].find((tiles) => tiles.length >= 3);
+  group.forEach((tile, index) => {
+    standardGame.properties[tile.i].ownerId = index === group.length - 1 ? 'b' : 'a';
+  });
+  assert.ok(BotAI.chooseTradeProposal(standardGame, 'a', 'standard'));
+  assert.equal(BotAI.chooseTradeProposal(standardGame, 'a', 'easy'), null);
+
+  const hardGame = makeGame(2);
+  const hardGroups = new Map();
+  hardGame.board.forEach((tile) => {
+    if (tile.type !== 'property') return;
+    if (!hardGroups.has(tile.group)) hardGroups.set(tile.group, []);
+    hardGroups.get(tile.group).push(tile);
+  });
+  const hardTiles = [...hardGroups.values()].find((tiles) => tiles.length >= 3);
+  hardTiles.forEach((tile, index) => {
+    hardGame.properties[tile.i].ownerId = index === 0 ? 'a' : index === 1 ? 'b' : null;
+  });
+  // 只有一块地属于 A 时，标准档不会为「凑齐街区」报价，困难档会根据局势主动尝试。
+  assert.equal(BotAI.chooseTradeProposal(hardGame, 'a', 'standard'), null);
+  assert.ok(BotAI.chooseTradeProposal(hardGame, 'a', 'hard'));
+});
+
+test('人机会按估值回应交易', () => {
+  const game = makeGame(2);
+  const group = game.board.find((tile) => tile.type === 'property');
+  game.properties[group.i].ownerId = 'b';
+  const value = BotAI.propertyValue(game, group.i);
+  game.trades = [{
+    id: 'T1',
+    fromId: 'a',
+    toId: 'b',
+    giveProps: [],
+    wantProps: [group.i],
+    giveCash: Math.ceil(value * 1.3),
+    wantCash: 0,
+    message: '',
+    expiresTurn: 99
+  }];
+  const accept = BotAI.chooseTradeResponse(game, 'b', 'easy');
+  assert.equal(accept.action, 'tradeAccept');
+
+  game.trades[0].giveCash = Math.floor(value * 0.7);
+  const reject = BotAI.chooseTradeResponse(game, 'b', 'easy');
+  assert.equal(reject.action, 'tradeReject');
 });
 
 test('非法操作被拒绝', () => {
