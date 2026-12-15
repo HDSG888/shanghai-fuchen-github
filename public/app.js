@@ -268,6 +268,7 @@
     if (game.phase === 'debt') return '债务处理';
     if (game.phase === 'auction') return '拍卖中';
     if (game.phase === 'awaitRoll') return game.turn.hasRolled ? '可再行动' : '等待掷骰';
+    if (game.phase === 'awaitEnd' && game.turn && game.turn.skipRoll) return '免费停车休息';
     if (game.phase === 'awaitEnd') return '等待结束回合';
     return game.phase;
   }
@@ -1890,11 +1891,15 @@
           !g.turn.extraRoll &&
           !g.turn.landingUpgradeOffered &&
           !g.turn.manualBuildUsed;
-        actionText = g.turn.extraRoll
-          ? '你还有一次双骰奖励，也可以结束回合。'
-          : canManualBuild
-            ? '本回合没有触发落地升级，可以手动任选一处地产升 1 级。'
-            : '本回合行动结束。可以整理资产或发起交易，然后结束回合。';
+        actionText = g.turn.skipRoll
+          ? (canManualBuild
+            ? '你在免费停车场休息，本回合不能投骰子；可以手动升级一处地产后结束回合。'
+            : '你在免费停车场休息，本回合不能投骰子；可以管理资产后结束回合。')
+          : g.turn.extraRoll
+            ? '你还有一次双骰奖励，也可以结束回合。'
+            : canManualBuild
+              ? '本回合没有触发落地升级，可以手动任选一处地产升 1 级。'
+              : '本回合行动结束。可以整理资产或发起交易，然后结束回合。';
         if (g.turn.extraRoll) buttons.push('<button class="btn btn-ghost" type="button" data-act="roll">再掷一次</button>');
         if (canManualBuild) buttons.push('<button class="btn btn-ghost" type="button" data-act="tab" data-tab="assets">选择地产升级</button>');
         buttons.push('<button class="btn btn-primary" type="button" data-act="endTurn">结束回合</button>');
@@ -2071,6 +2076,7 @@
             <div class="player-sub">
               <span class="player-loc">${esc(location)}</span>
               <span>${props} 处地产${levels ? ` · ${levels} 级` : ''}</span>
+              ${p.skipNextRoll ? '<span class="parking-tag">下回合休息</span>' : ''}
               ${p.loan ? `<span class="loan-tag">贷${compactMoney(p.loan)}</span>` : ''}
               ${p.relief ? `<span class="loan-tag relief-tag">救济${compactMoney(p.relief)}</span>` : ''}
               ${p.arrears ? `<span class="loan-tag arrears-tag">欠息${compactMoney(p.arrears)}</span>` : ''}
@@ -2510,7 +2516,7 @@
       return `tradeCreate:${ui.tradeTargetId}:${me().cash}:${g.turn.playerId}:${ui.forceModal ? Math.random() : ''}`;
     }
     if (manual.type === 'bank') {
-      return `bank:${ui.bankMode}:${me().cash}:${me().deposit}:${me().loan}:${g.bank ? g.bank.liquidity : 0}`;
+      return `bank:${ui.bankMode}:${me().cash}:${me().deposit}:${me().loan}:${me().arrears || 0}:${g.bank ? g.bank.liquidity : 0}`;
     }
     if (manual.type === 'player') return `player:${manual.payload.id}:${g.turn.playerId}`;
     if (manual.type === 'due') return `due:${g.turnCount}:${s.players.map((p) => p.endTurnDue || 0).join(',')}`;
@@ -3198,11 +3204,18 @@
       withdraw: { title: '取回存款', hint: '取款会减少银行可贷资金；若资金已被贷出，可能暂时无法取出。', action: 'bankWithdraw', min: 1, step: 1 },
       borrow: { title: '申请贷款', hint: '贷款按余额阶梯计息：2 万以内 2%，2–5 万 3%，5 万以上 4.5%。利息在回合结束时从现金/存款扣；不足记欠息，按 5% 单利计罚。', action: 'bankBorrow', min: BANK_MIN_LOAN, step: BANK_STEP },
       relief: { title: '申请救济贷', hint: '仅限当前净资产最低、无欠息且未使用过救济贷的玩家；2% / 轮，最高 ¥30,000，每局一次。', action: 'bankRelief', min: 1000, step: 1000 },
-      repay: { title: '偿还贷款', hint: '还款优先冲抵欠息，再冲抵本金；本金可以继续欠着，不会被强制平账。欠息按 5% 计罚。', action: 'bankRepay', min: 100, step: 1 }
+      repay: { title: '偿还贷款', hint: '还款优先冲抵欠息，再冲抵本金；本金可以继续欠着，不会被强制平账。欠息按 5% 计罚。', action: 'bankRepay', min: 1, step: 1 }
     }[mode] || {};
     const max = Math.max(0, Math.floor(bankMaxFor(mode)));
     const auctionBank = g.phase === 'auction' && ['withdraw', 'borrow'].includes(mode);
     const disabled = max < modeMeta.min || (!['awaitRoll', 'awaitEnd'].includes(g.phase) && !auctionBank) || Boolean(g.pending) || (Boolean(g.auction) && !auctionBank);
+    const bankNormal = ['awaitRoll', 'awaitEnd'].includes(g.phase) && !g.pending && !g.auction;
+    const arrearsQuick = (p.arrears || 0) > 0
+      ? `<div class="bank-arrears-quick">
+          <button class="btn btn-ghost btn-sm" type="button" data-act="bankPayArrears" ${bankNormal && p.cash >= p.arrears ? '' : 'disabled'}>一键还清欠息 <b>${money(p.arrears)}</b></button>
+          ${!bankNormal ? '<span>当前无法办理还款。</span>' : p.cash < p.arrears ? '<span>现金不足，请先取款或变卖资产。</span>' : ''}
+        </div>`
+      : '';
     return modalShell({
       eyebrow: 'CITY BANK',
       title: '城市银行',
@@ -3223,6 +3236,7 @@
           <div class="bank-stat"><span>欠息（5% 计罚）</span><b class="${p.arrears ? 'red' : ''}">${money(p.arrears || 0)}</b></div>
           <div class="bank-stat"><span>可借额度</span><b>${money(p.borrowable)}</b></div>
         </div>
+        ${arrearsQuick}
         <div class="bank-mode-pills">
           ${(g.phase === 'auction' ? ['withdraw', 'borrow'] : (p.reliefEligible ? ['deposit', 'withdraw', 'borrow', 'relief', 'repay'] : ['deposit', 'withdraw', 'borrow', 'repay'])).map((key) => `<button type="button" class="target-pill ${mode === key ? 'active' : ''}" data-act="bankMode" data-mode="${key}">${key === 'deposit' ? '存款' : key === 'withdraw' ? '取款' : key === 'borrow' ? '贷款' : key === 'relief' ? '救济贷' : '还款'}</button>`).join('')}
         </div>
@@ -3238,7 +3252,7 @@
           </div>
         </div>
         <p class="modal-note">${modeMeta.hint}</p>
-        ${mode === 'borrow' ? `<div class="bank-warning">信用额度为净资产的 50%（不足 ¥60,000 按 ¥60,000 计），同时受银行准备金 40% 与最高 ${money(bank.maxLoan || 100000)} 限制。阶梯利率 2% / 3% / 4.5%，利息在回合结束时从现金/存款扣，不足记欠息并按 5% 单利计罚。有贷款或欠息时仍可交易，但不能通过交易净转出资产。</div>` : ''}
+        ${mode === 'borrow' ? `<div class="bank-warning">信用额度为净资产的 75%（不足 ¥60,000 按 ¥60,000 计），同时受银行准备金 40% 与最高 ${money(bank.maxLoan || 100000)} 限制。阶梯利率 2% / 3% / 4.5%，利息在回合结束时从现金/存款扣，不足记欠息并按 5% 单利计罚。有贷款或欠息时仍可交易，但不能通过交易净转出资产。</div>` : ''}
         ${mode === 'deposit' ? '<div class="bank-warning">存款利息每轮结算一次；存款会计入总资产，但不会立即产生现金。</div>' : ''}
       `,
       foot: `
@@ -3543,10 +3557,10 @@
           </section>
           <section class="help-section"><h4><i>04</i> City Bank</h4>
             <p>Deposit rates float with total deposits. Loan rates are tiered by outstanding principal: <b>2% up to 20k, 3% for 20–50k, 4.5% above 50k</b> per round. Interest is settled at the end of the turn from cash, then savings; any shortfall becomes arrears and is charged 5% simple interest. Principal is never force-settled and interest is not added to principal.</p>
-            <p>Borrowing is capped by net worth (minimum ¥60,000), 40% of the bank reserve, and ¥100,000; with the recommended reserves the ceilings are about ¥70,000 / ¥80,000 / ¥100,000 for small / medium / large boards. A loan or arrears does not block trading, but you cannot net-transfer assets out. Mortgage payouts come from the bank reserve, and redemption returns 110% to it. The bank-owned assets list shows recovered properties; land on one to buy it and rebuild.</p>
+            <p>Borrowing is capped by 75% of net worth (minimum ¥60,000), 40% of the bank reserve, and ¥100,000; with the recommended reserves the ceilings are about ¥70,000 / ¥80,000 / ¥100,000 for small / medium / large boards. A loan or arrears does not block trading, but you cannot net-transfer assets out. Mortgage payouts come from the bank reserve, and redemption returns 110% to it. The bank-owned assets list shows recovered properties; land on one to buy it and rebuild. If you have arrears, the bank screen offers a one-click button to pay them off.</p>
           </section>
           <section class="help-section"><h4><i>05</i> Chance, Fate & special tiles</h4>
-            <p>Chance and Fate cards include cash, movement, repairs, dividends, release cards and jail. City and luxury taxes feed the Free Parking pot. Utilities also pay their owner <b>¥300 per property per round</b>.</p>
+            <p>There are 28 Chance and 28 Fate cards, including cash, movement, repairs, dividends, release cards and jail. City and luxury taxes, plus some fine/fee cards, feed the Free Parking pot; repair fees do not. Landing on Free Parking collects the pot, but you cannot roll on your next turn (you can still manage assets and end the turn). Utilities also pay their owner <b>¥300 per property per round</b>.</p>
           </section>
           <section class="help-section"><h4><i>06</i> Debt, bankruptcy & victory</h4>
             <p>If cash is short, mortgage, sell buildings, withdraw savings or borrow. If you still cannot pay, declare bankruptcy. The bank first covers the creditor's unpaid amount up to its available reserve, then takes the bankrupt player's cash, savings and property; loans are written off.</p>
@@ -3584,10 +3598,10 @@
           </section>
           <section class="help-section"><h4><i>04</i> Городской банк</h4>
             <p>Ставка по вкладам зависит от суммы вкладов. Кредит считается ступенями: <b>2% до 20 тыс., 3% на 20–50 тыс., 4,5% свыше 50 тыс.</b> за раунд. Проценты списываются в конце хода с наличных, затем с вклада; недостаток становится задолженностью с 5% простых. Основной долг не взыскивается принудительно, проценты не добавляются к нему.</p>
-            <p>Кредит ограничен капиталом (минимум ¥60,000), 40% резерва банка и ¥100,000; при рекомендуемом резерве пределы — около ¥70,000 / ¥80,000 / ¥100,000 для малой / средней / большой доски. Кредит или задолженность не блокируют сделки, но активы нельзя выводить с чистым убытком. Залог выплачивается из резерва банка, а выкуп возвращает в него 110%. В списке активов банка видны изъятые объекты; остановитесь на них, чтобы купить и застроить заново.</p>
+            <p>Кредит ограничен 75% капитала (минимум ¥60,000), 40% резерва банка и ¥100,000; при рекомендуемом резерве пределы — около ¥70,000 / ¥80,000 / ¥100,000 для малой / средней / большой доски. Кредит или задолженность не блокируют сделки, но активы нельзя выводить с чистым убытком. Залог выплачивается из резерва банка, а выкуп возвращает в него 110%. В списке активов банка видны изъятые объекты; остановитесь на них, чтобы купить и застроить заново. При наличии задолженности в банке есть кнопка погашения всех процентов одним нажатием.</p>
           </section>
           <section class="help-section"><h4><i>05</i> Шанс, Судьба и особые клетки</h4>
-            <p>Карты Шанса и Судьбы дают деньги, перемещение, ремонт, дивиденды, освобождение и тюрьму. Городской налог и налог на роскошь пополняют банк Бесплатной парковки. Коммунальные предприятия приносят владельцу <b>¥300 за объект за раунд</b>.</p>
+            <p>В колоде 28 карт Шанса и 28 карт Судьбы: деньги, перемещение, ремонт, дивиденды, освобождение и тюрьма. Городской налог, налог на роскошь и часть штрафов/сборов пополняют банк Бесплатной парковки; ремонтные сборы — нет. Остановка на Бесплатной парковке забирает банк, но в следующий свой ход вы не бросаете кубики (активами управлять можно, затем завершите ход). Коммунальные предприятия приносят владельцу <b>¥300 за объект за раунд</b>.</p>
           </section>
           <section class="help-section"><h4><i>06</i> Долги, банкротство и победа</h4>
             <p>Если денег не хватает, заложите недвижимость, продайте постройки, снимите вклад или возьмите кредит. Если оплатить невозможно — объявите банкротство. Банк сначала покрывает долг кредитору в пределах резерва, затем забирает наличные, вклады и недвижимость банкрота; кредиты списываются.</p>
@@ -3641,11 +3655,11 @@
           <section class="help-section">
             <h4><i>04</i> 城市银行</h4>
             <p>银行提供存款、取款、贷款和还款。存款利率随存款总量浮动：存款越少，银行越愿意提高利率吸储。贷款按余额阶梯计息：<b>2 万以内 2%，2–5 万 3%，5 万以上 4.5%</b>。利息在回合结束时先扣现金、再扣存款；不足部分记为<b>欠息</b>，欠息按 <b>5%</b> 单利计罚，且不能再借新贷款。本金不会强制平账，也不会把利息滚入本金。</p>
-            <p>贷款额度为净资产的 50%（不足 ¥60,000 按 ¥60,000 计），同时受银行准备金 40% 与最高 ¥100,000 限制；按推荐准备金，小 / 中 / 大棋盘贷款上限约为 <b>¥70,000 / ¥80,000 / ¥100,000</b>（开局受净资产保底约束，通常可借 ¥60,000）。有贷款或欠息时仍可交易，但不能通过交易净转出资产，防止“套现后认输”。房主可在开局前把银行准备金设为 <b>¥50,000–¥2,000,000</b>；系统会按棋盘城市数量给出建议：小棋盘 17.5 万、中棋盘 20 万、大棋盘 25 万。购买土地、拍卖与建造费用进入银行。抵押取得的现金从银行准备金支出，赎回时支付 110% 并回流银行准备金。债务处理时可以向银行取款或借款自救。当前净资产最低、无欠息且未使用过救济贷的玩家，可申请一次 <b>2% / 轮、最高 ¥30,000</b> 的救济贷。</p>
+            <p>贷款额度为净资产的 75%（不足 ¥60,000 按 ¥60,000 计），同时受银行准备金 40% 与最高 ¥100,000 限制；按推荐准备金，小 / 中 / 大棋盘贷款上限约为 <b>¥70,000 / ¥80,000 / ¥100,000</b>（开局受净资产保底约束，通常可借 ¥60,000）。有贷款或欠息时仍可交易，但不能通过交易净转出资产，防止“套现后认输”。房主可在开局前把银行准备金设为 <b>¥50,000–¥2,000,000</b>；系统会按棋盘城市数量给出建议：小棋盘 17.5 万、中棋盘 20 万、大棋盘 25 万。购买土地、拍卖与建造费用进入银行。抵押取得的现金从银行准备金支出，赎回时支付 110% 并回流银行准备金。债务处理时可以向银行取款或借款自救。当前净资产最低、无欠息且未使用过救济贷的玩家，可申请一次 <b>2% / 轮、最高 ¥30,000</b> 的救济贷。若存在欠息，银行界面会提供一键还清欠息按钮。</p>
           </section>
           <section class="help-section">
             <h4><i>05</i> 机会、命运与特殊格</h4>
-            <p>机会 / 命运各 24 张，包含现金奖励、罚款、移动、修缮、全员分红、出狱卡与牢狱之灾。不同尺寸的棋盘会放置不同数量的机会 / 命运格；城市税与奢侈税进入「免费停车」奖池，落在免费停车格可领取全部奖池。</p>
+            <p>机会 / 命运各 28 张，包含现金奖励、罚款、移动、修缮、全员分红、出狱卡与牢狱之灾。不同尺寸的棋盘会放置不同数量的机会 / 命运格；城市税、奢侈税以及部分罚单/税费卡牌会进入「免费停车」奖池，建筑修缮费不会进入奖池。落在免费停车格可领取全部奖池，但下一次自己的回合不能投骰子（仍可管理资产后结束回合）。</p>
             <p>公用事业（电力公司、自来水厂）除正常租金外，每轮还会为业主带来 <b>每处 ¥300</b> 的经营收益；拥有两处可叠加。</p>
           </section>
           <section class="help-section">
@@ -4221,6 +4235,17 @@
       const raw = Math.floor((max * frac) / step) * step;
       input.value = String(Math.max(0, raw));
       input.focus();
+      return;
+    }
+    if (act === 'bankPayArrears') {
+      const p = me();
+      const amount = Number(p && p.arrears) || 0;
+      if (!amount) return;
+      const result = await sendAction('game.bankRepay', { amount });
+      if (result.ok) {
+        ui.forceModal = true;
+        renderModals();
+      }
       return;
     }
     if (act === 'bankSubmit') {

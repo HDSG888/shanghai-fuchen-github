@@ -1714,6 +1714,9 @@ a { color: inherit; }
 .relief-tag { background: rgba(60, 140, 180, .14); color: #4f8aa8; }
 .arrears-tag { background: rgba(201, 83, 71, .15); color: #b14c40; }
 .loan-tag { color: #a44738; font-weight: 700; }
+.parking-tag { color: #4f6f93; font-weight: 700; }
+.bank-arrears-quick { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0 2px; }
+.bank-arrears-quick span { font-size: 9px; color: #927c5e; }
 .player-money { text-align: right; }
 .player-cash { font-size: 12px; font-weight: 800; color: #245c48; letter-spacing: -.01em; font-variant-numeric: tabular-nums; }
 .player-assets { font-size: 7.5px; color: #95876c; margin-top: 1px; font-variant-numeric: tabular-nums; }

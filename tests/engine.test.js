@@ -348,15 +348,25 @@ test('银行：存款、贷款、还款与每轮利息', () => {
   );
 });
 
-test('贷款上限受净资产与银行准备金 40% 限制', () => {
+test('贷款上限受净资产 75% 与银行准备金 40% 限制', () => {
   const game = makeGame(2);
   assert.equal(Engine.availableBorrow(game, player(game, 'a')), 60000);
+  player(game, 'a').cash = 120000;
+  assert.equal(Engine.availableBorrow(game, player(game, 'a')), 90000);
   const small = makeGame(2, { boardSize: 'small', bankReserve: 700000 });
   assert.equal(Engine.availableBorrow(small, player(small, 'a')), 60000);
   const bank = makeGame(2, { boardSize: 'large', bankReserve: 500000 });
   assert.equal(Engine.availableBorrow(bank, player(bank, 'a')), 60000);
   const lowReserve = makeGame(2, { boardSize: 'large', bankReserve: 100000 });
   assert.equal(Engine.availableBorrow(lowReserve, player(lowReserve, 'a')), 40000);
+});
+
+test('银行支持小额还款（不计整数百元门槛）', () => {
+  const game = makeGame(2);
+  player(game, 'a').loan = 75;
+  perform(game, 'a', 'bankRepay', { amount: 25 });
+  assert.equal(player(game, 'a').loan, 50);
+  assert.equal(player(game, 'a').cash, 15000 - 25);
 });
 
 test('有银行债务时不能通过交易净转出资产', () => {
@@ -414,11 +424,11 @@ test('任何正常阶段玩家都可以发起交易', () => {
   assert.equal(player(game, 'b').cash, 14500);
 });
 
-test('卡池已扩充到每类 24 张', () => {
-  assert.equal(D.CHANCE_CARDS.length, 24);
-  assert.equal(D.FATE_CARDS.length, 24);
-  assert.equal(new Set(D.CHANCE_CARDS.map((c) => c.id)).size, 24);
-  assert.equal(new Set(D.FATE_CARDS.map((c) => c.id)).size, 24);
+test('卡池已扩充到每类 28 张', () => {
+  assert.equal(D.CHANCE_CARDS.length, 28);
+  assert.equal(D.FATE_CARDS.length, 28);
+  assert.equal(new Set(D.CHANCE_CARDS.map((c) => c.id)).size, 28);
+  assert.equal(new Set(D.FATE_CARDS.map((c) => c.id)).size, 28);
 });
 
 test('放弃购买进入拍卖，最高价成交并进入银行', () => {
@@ -870,6 +880,43 @@ test('提前保释支付 ¥1,000 后可以立即掷骰行动', () => {
   assert.equal(player(game, 'a').inJail, false);
   assert.equal(player(game, 'a').jailTurns, 0);
   assert.equal(game.phase, 'awaitRoll');
+});
+
+test('机会卡税费进入免费停车场奖池', () => {
+  const game = makeGame(2);
+  const card = D.CHANCE_CARDS.find((c) => c.id === 'c25');
+  game.chanceDeck.unshift({ ...card });
+  const chanceIndex = D.BOARD.find((tile) => tile.type === 'chance').i;
+  player(game, 'a').position = (chanceIndex - 2 + game.board.length) % game.board.length;
+  assert.equal(D.BOARD[chanceIndex].type, 'chance');
+  perform(game, 'a', 'roll', {}, [1, 1]);
+  assert.equal(game.pending.type, 'card');
+  perform(game, 'a', 'cardAck');
+  assert.equal(player(game, 'a').cash, 15000 - 800);
+  assert.equal(game.freeParkingPot, 800);
+});
+
+test('进入免费停车场后下回合不能投骰子，但可管理资产', () => {
+  const game = makeGame(2);
+  const a = player(game, 'a');
+  game.properties[1].ownerId = 'a';
+  game.freeParkingPot = 500;
+  a.position = (D.FREE_PARKING_INDEX - 2 + game.board.length) % game.board.length;
+  perform(game, 'a', 'roll', {}, [1, 1]);
+  assert.equal(a.position, D.FREE_PARKING_INDEX);
+  assert.equal(a.skipNextRoll, true);
+  assert.equal(game.freeParkingPot, 0);
+  perform(game, 'a', 'endTurn');
+  perform(game, 'b', 'endTurn');
+  assert.equal(game.turn.playerId, 'a');
+  assert.equal(game.phase, 'awaitEnd');
+  assert.equal(game.turn.skipRoll, true);
+  assert.equal(game.turn.hasRolled, true);
+  assert.equal(a.skipNextRoll, false);
+  assert.throws(() => perform(game, 'a', 'roll', {}, [1, 2]), /不能掷骰|当前/);
+  perform(game, 'a', 'build', { index: 1 });
+  assert.equal(game.properties[1].level, 1);
+  perform(game, 'a', 'endTurn');
 });
 
 test('机会卡移动到起点并领取奖金', () => {

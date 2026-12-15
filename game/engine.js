@@ -118,6 +118,7 @@ function createGame(options, rng) {
     position: 0,
     inJail: false,
     jailTurns: 0,
+    skipNextRoll: false,
     getOutCards: 0,
     outCardDecks: [],
     bankrupt: false,
@@ -173,6 +174,7 @@ function createGame(options, rng) {
       doubleCount: 0,
       hasRolled: false,
       extraRoll: false,
+      skipRoll: false,
       landingUpgradeOffered: false,
       manualBuildUsed: false,
       startedAt: Date.now()
@@ -289,7 +291,7 @@ function loanCeiling(game) {
 function loanCapacity(game, player) {
   if (!player || player.bankrupt || (player.arrears || 0) > 0) return 0;
   const base = Math.max(0, totalAssets(game, player));
-  const assetCap = Math.max(60000, Math.floor((base * 0.5) / BANK_STEP) * BANK_STEP);
+  const assetCap = Math.max(60000, Math.floor((base * 0.75) / BANK_STEP) * BANK_STEP);
   const maxLoan = Math.min(loanCeiling(game), assetCap);
   return Math.max(0, maxLoan - (player.loan || 0));
 }
@@ -646,6 +648,7 @@ function resolveLanding(game, player, options) {
   }
 
   if (tile.type === 'free') {
+    player.skipNextRoll = true;
     if (game.freeParkingPot > 0) {
       const pot = game.freeParkingPot;
       game.freeParkingPot = 0;
@@ -867,6 +870,7 @@ function advanceTurn(game) {
     doubleCount: 0,
     hasRolled: false,
     extraRoll: false,
+    skipRoll: false,
     landingUpgradeOffered: false,
     manualBuildUsed: false,
     startedAt: Date.now()
@@ -874,6 +878,15 @@ function advanceTurn(game) {
   game.pending = null;
   game.phase = 'awaitRoll';
   game.lastDice = game.lastDice || [0, 0];
+  if (nextActive.skipNextRoll) {
+    nextActive.skipNextRoll = false;
+    if (!nextActive.inJail) {
+      game.turn.skipRoll = true;
+      game.turn.hasRolled = true;
+      game.phase = 'awaitEnd';
+      addLog(game, 'turn', `${nextActive.name} 在免费停车场休息，本回合不能投骰子。`);
+    }
+  }
   // 跳过已破产玩家后，如果只剩一人，立即结算。
   checkActive(game);
 }
@@ -1240,7 +1253,7 @@ function applyCard(game, player, card, deckName) {
     return;
   }
   if (effect.type === 'pay') {
-    chargePlayer(game, player, effect.amount, null, card.title);
+    chargePlayer(game, player, effect.amount, null, card.title, { pot: Boolean(effect.pot) });
     return;
   }
   if (effect.type === 'allGain') {
@@ -1685,7 +1698,7 @@ function bankReliefAction(game, playerId, payload) {
 
 function bankRepayAction(game, playerId, payload) {
   const player = requireBankAccess(game, playerId);
-  const amount = bankAmount(payload && payload.amount, 100, 1);
+  const amount = bankAmount(payload && payload.amount, 1, 1);
   const total = player.loan + (player.relief || 0) + (player.arrears || 0);
   if (total <= 0) fail('当前没有贷款、救济贷或欠息需要偿还。', 'NO_LOAN');
   if (amount > player.cash) fail('还款金额不能超过持有现金。', 'NO_MONEY');
@@ -1965,6 +1978,7 @@ function toPublic(game) {
     inJail: p.inJail,
     jailTurns: p.jailTurns,
     getOutCards: p.getOutCards,
+    skipNextRoll: Boolean(p.skipNextRoll),
     bankrupt: p.bankrupt,
     eliminatedAt: p.eliminatedAt,
     netWorth: totalAssets(game, p),

@@ -260,7 +260,7 @@
 
   const STATION_RENTS = [250, 500, 1000, 2000];
   const UTILITY_MULTIPLIERS = { one: 8, both: 20 };
-  const RENT_MULTIPLIERS = [1, 3, 8, 14, 22];
+  const RENT_MULTIPLIERS = [1, 3, 6, 10, 15];
   const LEVEL_NAMES = ['空地', '木屋', '洋房', '别墅', '庄园'];
   const MAX_LEVEL = 4;
   const JAIL_BAIL = 1000;
@@ -276,11 +276,11 @@
   const CHANCE_CARDS = [
     { id: 'c01', deck: 'chance', title: '牛市红利', text: '你持有的基金迎来大涨，领取分红 ¥3000。', effect: { type: 'gain', amount: 3000 } },
     { id: 'c02', deck: 'chance', title: '城市焕新', text: '参与城市更新，每处地产按等级支付 ¥500 维护费。', effect: { type: 'repair', perLevel: 500 } },
-    { id: 'c03', deck: 'chance', title: '迟到的罚单', text: '违章停车被贴条，支付 ¥1200。', effect: { type: 'pay', amount: 1200 } },
+    { id: 'c03', deck: 'chance', title: '迟到的罚单', text: '违章停车被贴条，支付 ¥1200，罚金进入免费停车场奖池。', effect: { type: 'pay', amount: 1200, pot: true } },
     { id: 'c04', deck: 'chance', title: '幸运抽奖', text: '商场周年庆抽中头奖，获得 ¥5000。', effect: { type: 'gain', amount: 5000 } },
     { id: 'c05', deck: 'chance', title: '免费出狱卡', text: '保留此卡，可在入狱后免费出狱一次。', effect: { type: 'outCard' } },
     { id: 'c06', deck: 'chance', title: '一路顺风', text: '搭乘高铁返回起点，领取 ¥2000。', effect: { type: 'moveTo', target: 0, collectGo: true } },
-    { id: 'c07', deck: 'chance', title: '税务稽查', text: '账目被抽查，补缴税款 ¥2000。', effect: { type: 'pay', amount: 2000 } },
+    { id: 'c07', deck: 'chance', title: '税务稽查', text: '账目被抽查，补缴税款 ¥2000，税款进入免费停车场奖池。', effect: { type: 'pay', amount: 2000, pot: true } },
     { id: 'c08', deck: 'chance', title: '商会红包', text: '商会向所有玩家派发红包，每人获得 ¥600。', effect: { type: 'allGain', amount: 600 } },
     { id: 'c09', deck: 'chance', title: '走错路口', text: '导航失灵，后退 3 格。', effect: { type: 'moveBack', steps: 3 } },
     { id: 'c10', deck: 'chance', title: '顺风车', text: '搭上顺风车，直达免费停车场。', effect: { type: 'moveTo', targetType: 'free', collectGo: false } },
@@ -297,7 +297,11 @@
     { id: 'c21', deck: 'chance', title: '仓库火灾', text: '仓库意外失火，每级建筑支付 ¥300 修缮费。', effect: { type: 'repair', perLevel: 300 } },
     { id: 'c22', deck: 'chance', title: '高铁直达', text: '前进到最近的车站；若已有主人，支付双倍租金。', effect: { type: 'nearest', kind: 'station', doubleRent: true } },
     { id: 'c23', deck: 'chance', title: '投资失利', text: '一笔高风险投资血本无归，损失 ¥1800。', effect: { type: 'pay', amount: 1800 } },
-    { id: 'c24', deck: 'chance', title: '城市更新中标', text: '你的公司中标旧城改造项目，获得 ¥3500。', effect: { type: 'gain', amount: 3500 } }
+    { id: 'c24', deck: 'chance', title: '城市更新中标', text: '你的公司中标旧城改造项目，获得 ¥3500。', effect: { type: 'gain', amount: 3500 } },
+    { id: 'c25', deck: 'chance', title: '市政园林费', text: '缴纳市政园林费 ¥800，费用进入免费停车场奖池。', effect: { type: 'pay', amount: 800, pot: true } },
+    { id: 'c26', deck: 'chance', title: '公共设施维护费', text: '缴纳公共设施维护费 ¥600，费用进入免费停车场奖池。', effect: { type: 'pay', amount: 600, pot: true } },
+    { id: 'c27', deck: 'chance', title: '城市文化节', text: '参与城市文化节，获得补贴 ¥1800。', effect: { type: 'gain', amount: 1800 } },
+    { id: 'c28', deck: 'chance', title: '旧城改造补贴', text: '旧城改造项目获批，获得补贴 ¥2400。', effect: { type: 'gain', amount: 2400 } }
   ];
 
   const FATE_CARDS = [
@@ -324,7 +328,11 @@
     { id: 'f21', deck: 'fate', title: '旧友邀约', text: '老友约你去免费停车场叙旧。', effect: { type: 'moveTo', targetType: 'free', collectGo: false } },
     { id: 'f22', deck: 'fate', title: '海外汇款', text: '海外客户汇来一笔货款，获得 ¥3200。', effect: { type: 'gain', amount: 3200 } },
     { id: 'f23', deck: 'fate', title: '法律诉讼', text: '一场商业纠纷败诉，支付律师费 ¥2200。', effect: { type: 'pay', amount: 2200 } },
-    { id: 'f24', deck: 'fate', title: '拆迁补偿', text: '老宅被纳入拆迁范围，获得补偿款 ¥4500。', effect: { type: 'gain', amount: 4500 } }
+    { id: 'f24', deck: 'fate', title: '拆迁补偿', text: '老宅被纳入拆迁范围，获得补偿款 ¥4500。', effect: { type: 'gain', amount: 4500 } },
+    { id: 'f25', deck: 'fate', title: '社区建设费', text: '缴纳社区建设费 ¥700，费用进入免费停车场奖池。', effect: { type: 'pay', amount: 700, pot: true } },
+    { id: 'f26', deck: 'fate', title: '城市清洁费', text: '缴纳城市清洁费 ¥500，费用进入免费停车场奖池。', effect: { type: 'pay', amount: 500, pot: true } },
+    { id: 'f27', deck: 'fate', title: '家族基金', text: '家族基金分红，获得 ¥2000。', effect: { type: 'gain', amount: 2000 } },
+    { id: 'f28', deck: 'fate', title: '老宅租金', text: '将老宅出租，获得租金 ¥1500。', effect: { type: 'gain', amount: 1500 } }
   ];
 
   function getGroupTiles(groupKey, board) {

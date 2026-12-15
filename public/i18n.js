@@ -863,11 +863,11 @@
   const CARD_EN = {
     c01: { title: 'Bull Market Dividend', text: 'Your fund surged; collect a ¥3,000 dividend.' },
     c02: { title: 'Urban Renewal', text: 'Join the renewal project; pay ¥500 maintenance per building level.' },
-    c03: { title: 'Late Parking Ticket', text: 'A parking ticket arrives; pay ¥1,200.' },
+    c03: { title: 'Late Parking Ticket', text: 'A parking ticket arrives; pay ¥1,200 into the Free Parking pot.' },
     c04: { title: 'Lucky Draw', text: 'You win the mall anniversary prize: ¥5,000.' },
     c05: { title: 'Get Out of Jail Free', text: 'Keep this card to leave jail once for free.' },
     c06: { title: 'Smooth Ride', text: 'Take the express back to Start and collect ¥2,000.' },
-    c07: { title: 'Tax Audit', text: 'Your books are audited; pay ¥2,000 in back taxes.' },
+    c07: { title: 'Tax Audit', text: 'Your books are audited; pay ¥2,000 in back taxes into the Free Parking pot.' },
     c08: { title: 'Chamber Red Packet', text: 'The chamber gives every player ¥600.' },
     c09: { title: 'Wrong Turn', text: 'Navigation fails; move back 3 tiles.' },
     c10: { title: 'Free Ride', text: 'Hitch a ride straight to Free Parking.' },
@@ -885,6 +885,10 @@
     c22: { title: 'High-Speed Direct', text: 'Advance to the nearest station; if owned, pay double rent.' },
     c23: { title: 'Bad Investment', text: 'A risky investment fails; lose ¥1,800.' },
     c24: { title: 'Urban Renewal Bid', text: 'Your company wins the old-town contract: ¥3,500.' },
+    c25: { title: 'Municipal Garden Fee', text: 'Pay a ¥800 municipal garden fee into the Free Parking pot.' },
+    c26: { title: 'Public Facility Upkeep', text: 'Pay a ¥600 public-facility upkeep fee into the Free Parking pot.' },
+    c27: { title: 'City Culture Festival', text: 'Join the city culture festival and receive a ¥1,800 subsidy.' },
+    c28: { title: 'Old-Town Renewal Grant', text: 'Your old-town renewal project is approved; receive a ¥2,400 grant.' },
     f01: { title: 'Distant Inheritance', text: 'A distant relative leaves you ¥4,000.' },
     f02: { title: 'Medical Bill', text: 'Sudden hospital stay; pay ¥1,500.' },
     f03: { title: 'Pardon', text: 'Keep this card to leave jail once for free.' },
@@ -908,17 +912,21 @@
     f21: { title: "Old Friend's Invitation", text: 'An old friend invites you to Free Parking.' },
     f22: { title: 'Overseas Transfer', text: 'An overseas client sends ¥3,200.' },
     f23: { title: 'Lawsuit', text: 'You lose a commercial dispute; pay ¥2,200 in legal fees.' },
-    f24: { title: 'Demolition Compensation', text: 'Your old house is demolished; receive ¥4,500.' }
+    f24: { title: 'Demolition Compensation', text: 'Your old house is demolished; receive ¥4,500.' },
+    f25: { title: 'Community Construction Fee', text: 'Pay a ¥700 community construction fee into the Free Parking pot.' },
+    f26: { title: 'City Cleaning Fee', text: 'Pay a ¥500 city cleaning fee into the Free Parking pot.' },
+    f27: { title: 'Family Fund', text: 'A family fund pays a dividend of ¥2,000.' },
+    f28: { title: 'Old House Rent', text: 'Rent out the old house and receive ¥1,500.' }
   };
 
   const CARD_RU = {
     c01: { title: 'Дивиденды бычьего рынка', text: 'Фонд вырос; получите дивиденды ¥3,000.' },
     c02: { title: 'Обновление города', text: 'Участвуйте в обновлении; заплатите ¥500 за уровень постройки.' },
-    c03: { title: 'Поздний штраф', text: 'Пришёл штраф за парковку; заплатите ¥1,200.' },
+    c03: { title: 'Поздний штраф', text: 'Пришёл штраф за парковку; заплатите ¥1,200 в банк Бесплатной парковки.' },
     c04: { title: 'Счастливый розыгрыш', text: 'Вы выиграли приз торгового центра: ¥5,000.' },
     c05: { title: 'Освобождение из тюрьмы', text: 'Сохраните карту, чтобы один раз бесплатно выйти из тюрьмы.' },
     c06: { title: 'Попутный ветер', text: 'Вернитесь на Старт и получите ¥2,000.' },
-    c07: { title: 'Налоговая проверка', text: 'Проверка счетов; доплатите ¥2,000.' },
+    c07: { title: 'Налоговая проверка', text: 'Проверка счетов; доплатите ¥2,000 в банк Бесплатной парковки.' },
     c08: { title: 'Красный конверт', text: 'Торговая палата даёт каждому игроку ¥600.' },
     c09: { title: 'Не тот поворот', text: 'Навигация подвела; отступите на 3 клетки.' },
     c10: { title: 'Бесплатная поездка', text: 'Попутка до Бесплатной парковки.' },
@@ -936,6 +944,10 @@
     c22: { title: 'Прямой экспресс', text: 'Перейдите к ближайшему вокзалу; если он занят — двойная аренда.' },
     c23: { title: 'Неудачная инвестиция', text: 'Риск не оправдался; потеряйте ¥1,800.' },
     c24: { title: 'Подряд на обновление', text: 'Ваша компания получила контракт: ¥3,500.' },
+    c25: { title: 'Городской сбор за озеленение', text: 'Заплатите городской сбор ¥800 в банк Бесплатной парковки.' },
+    c26: { title: 'Содержание общественных объектов', text: 'Заплатите сбор ¥600 на содержание объектов в банк Бесплатной парковки.' },
+    c27: { title: 'Городской культурный фестиваль', text: 'Поучаствуйте в фестивале и получите субсидию ¥1,800.' },
+    c28: { title: 'Субсидия на реновацию', text: 'Проект реновации одобрен; получите субсидию ¥2,400.' },
     f01: { title: 'Далёкое наследство', text: 'Дальний родственник оставил вам ¥4,000.' },
     f02: { title: 'Медицинский счёт', text: 'Внезапная госпитализация; заплатите ¥1,500.' },
     f03: { title: 'Помилование', text: 'Сохраните карту, чтобы один раз бесплатно выйти из тюрьмы.' },
@@ -960,6 +972,10 @@
     f22: { title: 'Зарубежный перевод', text: 'Зарубежный клиент прислал ¥3,200.' },
     f23: { title: 'Судебный иск', text: 'Вы проиграли спор; оплатите ¥2,200.' },
     f24: { title: 'Компенсация за снос', text: 'Старый дом снесли; получите ¥4,500.' },
+    f25: { title: 'Сбор на благоустройство', text: 'Заплатите сбор ¥700 на благоустройство в банк Бесплатной парковки.' },
+    f26: { title: 'Городской сбор за уборку', text: 'Заплатите сбор ¥500 за уборку в банк Бесплатной парковки.' },
+    f27: { title: 'Семейный фонд', text: 'Семейный фонд выплатил дивиденды ¥2,000.' },
+    f28: { title: 'Аренда старого дома', text: 'Сдайте старый дом и получите ¥1,500.' },
   };
 
   // Optional stress marks for common Russian UI words. More words can be added over time.
@@ -1416,6 +1432,13 @@
     "债务处理": "Debt settlement",
     "可再行动": "Roll again",
     "等待结束回合": "Waiting to end turn",
+    "免费停车休息": "Free Parking rest",
+    "下回合休息": "No roll next turn",
+    "你在免费停车场休息，本回合不能投骰子；可以手动升级一处地产后结束回合。": "You are resting at Free Parking: no dice roll this turn; you may manually upgrade one property, then end your turn.",
+    "你在免费停车场休息，本回合不能投骰子；可以管理资产后结束回合。": "You are resting at Free Parking: no dice roll this turn; you may manage assets, then end your turn.",
+    "一键还清欠息": "Pay all arrears",
+    "当前无法办理还款。": "Repayment is unavailable right now.",
+    "现金不足，请先取款或变卖资产。": "Not enough cash; withdraw savings or sell assets first.",
   });
   Object.assign(RU, {
     "已结束": "Завершено",
@@ -1426,6 +1449,13 @@
     "债务处理": "Урегулирование долга",
     "可再行动": "Можно бросить ещё раз",
     "等待结束回合": "Ожидание конца хода",
+    "免费停车休息": "Отдых на Бесплатной парковке",
+    "下回合休息": "Без броска в след. ходу",
+    "你在免费停车场休息，本回合不能投骰子；可以手动升级一处地产后结束回合。": "Вы отдыхаете на Бесплатной парковке: в этом ходу нельзя бросать кубики; можно вручную улучшить один объект и завершить ход.",
+    "你在免费停车场休息，本回合不能投骰子；可以管理资产后结束回合。": "Вы отдыхаете на Бесплатной парковке: в этом ходу нельзя бросать кубики; можно управлять активами и завершить ход.",
+    "一键还清欠息": "Погасить все проценты",
+    "当前无法办理还款。": "Сейчас погашение недоступно.",
+    "现金不足，请先取款或变卖资产。": "Недостаточно наличных; сначала снимите вклад или продайте активы.",
   });
 
   function addStress(text) {
@@ -1544,10 +1574,10 @@
     if (m) return lang === 'en' ? `Raise 2 levels ${m[1]}` : `Поднять на 2 уровня ${m[1]}`;
     m = text.match(/^(.+?)\s*的银行债务$/);
     if (m) return lang === 'en' ? `${m[1]} bank debt` : `Банковский долг: ${m[1]}`;
-    m = text.match(/^信用额度为净资产的 50%（不足 ¥60,000 按 ¥60,000 计），同时受银行准备金 40% 与最高 (.+?) 限制。阶梯利率 2% \/ 3% \/ 4\.5%，利息在回合结束时从现金\/存款扣，不足记欠息并按 5% 单利计罚。有贷款或欠息时仍可交易，但不能通过交易净转出资产。$/);
+    m = text.match(/^信用额度为净资产的 75%（不足 ¥60,000 按 ¥60,000 计），同时受银行准备金 40% 与最高 (.+?) 限制。阶梯利率 2% \/ 3% \/ 4\.5%，利息在回合结束时从现金\/存款扣，不足记欠息并按 5% 单利计罚。有贷款或欠息时仍可交易，但不能通过交易净转出资产。$/);
     if (m) return lang === 'en'
-      ? `Credit is 50% of net worth (minimum ¥60,000), capped by 40% of the bank reserve and ${m[1]}. Rates: 2% / 3% / 4.5%; interest is settled at turn end from cash/savings; shortfalls become arrears with a 5% simple penalty. Trades remain possible with a loan or arrears, but you cannot net-transfer assets out.`
-      : `Кредит — 50% капитала (минимум ¥60,000), но не более 40% резерва банка и ${m[1]}. Ставки: 2% / 3% / 4,5%; проценты списываются в конце хода с наличных/вклада; недостаток становится задолженностью с 5% простых. С кредитом или задолженностью торговать можно, но нельзя выводить активы с чистым убытком.`;
+      ? `Credit is 75% of net worth (minimum ¥60,000), capped by 40% of the bank reserve and ${m[1]}. Rates: 2% / 3% / 4.5%; interest is settled at turn end from cash/savings; shortfalls become arrears with a 5% simple penalty. Trades remain possible with a loan or arrears, but you cannot net-transfer assets out.`
+      : `Кредит — 75% капитала (минимум ¥60,000), но не более 40% резерва банка и ${m[1]}. Ставки: 2% / 3% / 4,5%; проценты списываются в конце хода с наличных/вклада; недостаток становится задолженностью с 5% простых. С кредитом или задолженностью торговать можно, но нельзя выводить активы с чистым убытком.`;
     m = text.match(/^信用额度为净资产的 50%，同时受银行准备金 10% 与最高 (.+?) 限制。阶梯利率 2% \/ 3% \/ 4\.5%，利息在回合结束时从现金\/存款扣，不足记欠息并按 5% 单利计罚。有贷款或欠息时仍可交易，但不能通过交易净转出资产。$/);
     if (m) return lang === 'en'
       ? `Credit is 50% of net worth, capped by 10% of the bank reserve and ${m[1]}. Rates: 2% / 3% / 4.5%; interest is settled at turn end from cash/savings; shortfalls become arrears with a 5% simple penalty. Trades remain possible with a loan or arrears, but you cannot net-transfer assets out.`
