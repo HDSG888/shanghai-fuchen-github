@@ -1086,6 +1086,17 @@
       return;
     }
     const prev = ui.state;
+    const stateFingerprint = (state) => {
+      if (!state) return '';
+      const copy = { ...state };
+      delete copy.serverTime;
+      return JSON.stringify(copy);
+    };
+    if (prev && stateFingerprint(prev) === stateFingerprint(next)) {
+      ui.state = next;
+      if (next.serverTime) ui.clockOffset = next.serverTime - Date.now();
+      return;
+    }
     if (ui.motionLock) {
       const nextPositions = snapshotPositions(next);
       const sameRoll = prev && prev.game && next.game &&
@@ -1656,7 +1667,8 @@
     const iconPicker = `
       <div class="icon-picker">
         <div class="icon-picker-head"><b>我的图标</b><small>7 选 1 · 同一房间内先到先得</small></div>
-        <div class="icon-picker-grid">
+        <div class="icon-picker-grid" data-slider data-slider-key="lobby:icon">
+          <span class="capsule-thumb" aria-hidden="true"></span>
           ${PLAYER_ICONS.map((icon) => {
             const owner = s.players.find((p) => p.iconId === icon.id);
             const mine = Boolean(owner && meP && owner.id === meP.id);

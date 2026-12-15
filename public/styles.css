@@ -5351,6 +5351,17 @@ html[data-theme="pine"] { --capsule-refract: rgba(63, 131, 96, .58); }
 .chat-composer .btn { flex: none; min-height: 32px; border-radius: 999px; }
 
 /* Lobby polish requested from the table screenshot. */
+.icon-picker-grid[data-slider] {
+  position: relative;
+  isolation: isolate;
+}
+.icon-picker-grid[data-slider] .capsule-thumb { border-radius: 14px; }
+.icon-picker-grid[data-slider] .lobby-icon { position: relative; z-index: 1; }
+.icon-picker-grid[data-slider] .lobby-icon.active {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
 .board-size-grid[data-slider] {
   position: relative;
   isolation: isolate;
