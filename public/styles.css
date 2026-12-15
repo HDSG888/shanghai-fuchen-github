@@ -4888,6 +4888,11 @@ html[data-theme="pine"] {
   backface-visibility: hidden;
   overflow: hidden;
 }
+/* At rest, hide the four edge-on faces; desktop browsers otherwise draw their
+   borders as stray hairlines beside the visible face. */
+.die:not(.rolling) .die-face:not(.die-face-current) {
+  visibility: hidden;
+}
 .die-face .pip { width: 46%; height: 46%; }
 .die-face-front { transform: translateZ(calc(var(--die-size) / 2)); }
 .die-face-back { transform: rotateY(180deg) translateZ(calc(var(--die-size) / 2)); }

@@ -2279,7 +2279,7 @@
     ];
     const ori = dieOrientation(value);
     const cube = value
-      ? `<span class="die-cube">${faces.map(([side, faceValue]) => `<span class="die-face die-face-${side}" data-value="${faceValue}">${pips(faceValue)}</span>`).join('')}</span>`
+      ? `<span class="die-cube">${faces.map(([side, faceValue]) => `<span class="die-face die-face-${side} ${faceValue === value ? 'die-face-current' : ''}" data-value="${faceValue}">${pips(faceValue)}</span>`).join('')}</span>`
       : '<span class="die-cube"></span>';
     return `<span class="die ${value ? '' : 'die-empty'} ${ui.rolling ? 'rolling' : ''}" style="--rx:${ori.rx}deg;--ry:${ori.ry}deg;--rot:${ori.rot}deg" aria-label="${value || ''}">${cube}</span>`;
   }
