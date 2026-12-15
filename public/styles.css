@@ -1212,24 +1212,25 @@ a { color: inherit; }
 .tile-tax { background: linear-gradient(155deg, #fbf3e2, #e8d6b6); }
 .tile-tax .tile-icon { background: #8a6d43; }
 .tile.tile-owned {
+  z-index: 1;
   box-shadow:
-    0 0 0 3px var(--owner-color, #cf5a4a),
-    0 0 0 4.5px rgba(255, 255, 255, .72),
-    0 2px 7px rgba(0, 0, 0, .2);
+    0 0 0 4px var(--owner-color, #cf5a4a),
+    0 0 0 5.5px rgba(255, 255, 255, .88),
+    0 3px 9px rgba(0, 0, 0, .26);
 }
 .owner-flag {
   position: absolute;
   top: 0;
   left: 0;
   z-index: 4;
-  width: 17%;
-  height: 17%;
-  min-width: 8px;
-  min-height: 8px;
+  width: 21%;
+  height: 21%;
+  min-width: 9px;
+  min-height: 9px;
   background: var(--owner-color, #cf5a4a);
   clip-path: polygon(0 0, 100% 0, 0 100%);
   pointer-events: none;
-  filter: drop-shadow(1px 1px 1px rgba(0, 0, 0, .18));
+  filter: drop-shadow(0 0 1.2px rgba(255, 255, 255, .95)) drop-shadow(1px 1px 1px rgba(0, 0, 0, .3));
 }
 .owner-stripe {
   position: absolute; left: 0; right: 0; bottom: 0; z-index: 3;
@@ -1260,6 +1261,34 @@ a { color: inherit; }
 }
 .tile-current .tile-name { color: #4f390f; }
 .tile-current .tile-band { filter: brightness(1.18) saturate(1.1); }
+
+/* Owner focus: temporarily spotlight one player's portfolio. */
+#board.owner-focus-active .tile {
+  transition: opacity .18s ease, filter .18s ease, box-shadow .18s ease;
+}
+#board.owner-focus-active .tile.owner-focus-dim {
+  opacity: .56;
+  filter: saturate(.55) brightness(.86);
+}
+#board.owner-focus-active .tile.owner-focus-target {
+  opacity: 1;
+  z-index: 7;
+  box-shadow:
+    0 0 0 2px rgba(255, 255, 255, .94),
+    0 0 0 5px var(--owner-color, #cf5a4a),
+    0 0 18px 5px color-mix(in srgb, var(--owner-color, #cf5a4a) 62%, transparent),
+    0 3px 10px rgba(0, 0, 0, .3);
+}
+#board.owner-focus-active .tile.owner-focus-target.tile-current { z-index: 9; }
+.board-legend.owner-focus-legend {
+  padding: 2px 8px;
+  border: 1px solid rgba(255, 236, 190, .22);
+  border-radius: 999px;
+  background: rgba(18, 34, 30, .78);
+  color: #f2dfb5;
+}
+.board-legend.owner-focus-legend .foot-link { color: #ffd979; }
+.board-legend.owner-focus-legend .legend-focus { margin-left: 1px; border-top-color: #f2c96b; }
 .board--small .center-inner { transform: scale(.94); }
 .board--small .board-center::after { width: 58cqw; height: 58cqw; left: 21cqw; top: 20cqw; }
 .owner-badge {
@@ -2264,6 +2293,7 @@ html[data-theme="daylight"] .board-legend, html[data-theme="paper"] .board-legen
 .owner-chip { display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px 3px 3px; border-radius: 999px; background: rgba(25, 51, 46, .06); color: #40564b; font-weight: 700; }
 .owner-chip i { display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--owner-color); color: #fff; font-style: normal; font-size: 9px; }
 .property-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 14px; }
+.property-trade-actions { margin-top: 8px; }
 .property-actions .btn { flex: 1; min-width: 110px; }
 
 .decision-hero { display: flex; align-items: center; gap: 14px; margin-bottom: 15px; }

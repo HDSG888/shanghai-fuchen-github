@@ -86,6 +86,9 @@
     lobbyAdvanced: false,
     activeScreen: null,
     auctionPeek: false,
+    focusOwnerId: null,
+    focusPreviewId: null,
+    tradePrefill: null,
     smallBoardClicks: 0,
     smallBoardClickAt: 0,
     smallBoardRoom: null,
@@ -356,6 +359,55 @@
 
   function isPassiveSelf() {
     return isSpectating() || isTrueSpectator() || isSelfAiManaged();
+  }
+
+  function applyOwnerFocus() {
+    const s = ui.state;
+    const g = s && s.game;
+    const board = $('#board');
+    const legend = $('#boardLegend');
+    const previewPlayer = ui.focusPreviewId && g ? playerById(ui.focusPreviewId) : null;
+    const previewValid = Boolean(previewPlayer && ownedProps(previewPlayer.id).length);
+    let activeId = previewValid ? ui.focusPreviewId : (ui.focusOwnerId || null);
+    const player = activeId && g ? playerById(activeId) : null;
+    const count = player ? ownedProps(player.id).length : 0;
+    if (!player || !count) activeId = null;
+    if (board) {
+      board.classList.toggle('owner-focus-active', Boolean(activeId));
+      $$('#board .tile').forEach((el) => {
+        const index = Number(el.dataset.index);
+        const prop = g && g.properties[index];
+        const target = Boolean(activeId && prop && prop.ownerId === activeId);
+        el.classList.toggle('owner-focus-target', target);
+        el.classList.toggle('owner-focus-dim', Boolean(activeId) && !target);
+      });
+    }
+    if (legend) {
+      legend.classList.toggle('owner-focus-legend', Boolean(activeId));
+      if (activeId) {
+        const preview = previewValid && ui.focusPreviewId === activeId;
+        const showExit = Boolean(ui.focusOwnerId && !preview);
+        legend.innerHTML = `<i class="legend-owner legend-focus"></i>${preview ? '预览' : '正在高亮'}：${esc(player.emoji)} ${esc(player.name)} · ${count} 处地产${showExit ? ' <button class="foot-link" type="button" data-act="clearOwnerFocus">退出高亮</button>' : ''}`;
+      } else {
+        legend.innerHTML = '<i class="legend-token"></i> 头像 = 玩家位置 <i class="legend-owner"></i> 左上色角 + 外框 = 业主';
+      }
+    }
+  }
+
+  function pinOwnerFocus(playerId) {
+    const hasProps = Boolean(ui.state && ui.state.game && ownedProps(playerId).length);
+    if (!hasProps) ui.focusOwnerId = null;
+    else ui.focusOwnerId = playerId;
+    ui.focusPreviewId = null;
+    applyOwnerFocus();
+    renderGameHeader();
+  }
+
+  function clearOwnerFocus() {
+    ui.focusOwnerId = null;
+    ui.focusPreviewId = null;
+    applyOwnerFocus();
+    renderGameHeader();
   }
 
   function isMyTurn() {
@@ -1187,6 +1239,10 @@
     }
     if (!sameRoom) ui.lastPositions = null;
     ui.state = next;
+    if (!next.game) {
+      ui.focusOwnerId = null;
+      ui.focusPreviewId = null;
+    }
     const chatLatest = chatLatestId(next.chat);
     if (!prev || ui.chatRoom !== next.code || ui.chatSeenId === null || ui.chatSeenId === undefined) {
       ui.chatRoom = next.code;
@@ -2010,6 +2066,7 @@
           <div class="more-menu">
             <button class="more-item ${ui.focus ? 'active' : ''}" type="button" data-act="focus">${ui.focus ? '退出专注' : '专注棋盘'}</button>
             <button class="more-item ${ui.sound ? 'active' : ''}" type="button" data-act="sound">${ui.sound ? '关闭音效' : '开启音效'}</button>
+            ${ui.focusOwnerId ? '<button class="more-item" type="button" data-act="clearOwnerFocus">取消地产高亮</button>' : ''}
             ${me() && !isSpectating() && !isTrueSpectator() && !ended && !me().bankrupt ? (
               selfManaged
                 ? '<button class="more-item" type="button" data-act="resumeControl">收回操作</button>'
@@ -2090,6 +2147,9 @@
       const band = ['property', 'station', 'utility'].includes(tile.type)
         ? '<i class="tile-band"></i>'
         : '';
+      const ownerFlag = owner && ['property', 'station', 'utility'].includes(tile.type)
+        ? '<span class="owner-flag" aria-hidden="true"></span>'
+        : '';
       const houses = renderHouses(prop, tile);
       const mortgage = prop && prop.mortgaged ? '<span class="mortgage-tag">押</span>' : '';
       const visibleHere = playersHere.filter((p) => !ui.hiddenTokens.has(p.id));
@@ -2100,6 +2160,7 @@
         <div class="${classes}" style="grid-row:${pos.row};grid-column:${pos.col};--tile-color:${esc(tile.color || '#8a5a3b')};--owner-color:${esc(ownerColor)}"
           role="button" tabindex="0" data-act="tile" data-index="${tile.i}" aria-label="${esc(tileAria(tile, prop, owner))}">
           ${band}
+          ${ownerFlag}
           ${tileContent(tile, prop, owner)}
           ${mortgage}${houses}${tokens}
           ${tile.i === auctionTile ? '<span class="auction-flag">拍卖中</span>' : ''}
@@ -2107,6 +2168,7 @@
     }).join('');
 
     board.innerHTML = `${tiles}${centerHTML()}`;
+    applyOwnerFocus();
   }
 
   function tileAria(tile, prop, owner) {
@@ -3156,7 +3218,7 @@
       return `tile:${index}:${prop ? `${prop.ownerId}:${prop.level}:${prop.mortgaged}` : ''}:${me().cash}:${g.phase}:${g.turn.playerId}`;
     }
     if (manual.type === 'tradeCreate') {
-      return `tradeCreate:${ui.tradeTargetId}:${me().cash}:${g.turn.playerId}:${ui.forceModal ? Math.random() : ''}`;
+      return `tradeCreate:${ui.tradeTargetId}:${me().cash}:${g.turn.playerId}:${JSON.stringify(ui.tradePrefill || null)}:${ui.forceModal ? Math.random() : ''}`;
     }
     if (manual.type === 'bank') {
       return `bank:${ui.bankMode}:${me().cash}:${me().deposit}:${me().loan}:${me().arrears || 0}:${g.bank ? g.bank.liquidity : 0}`;
@@ -3761,7 +3823,9 @@
     const meta = groupFor(tile);
     const ownerColor = owner ? owner.color : 'transparent';
     const isMine = owner && owner.id === ui.meId;
-    const canManage = isMine && g.turn.playerId === ui.meId && ['awaitRoll', 'awaitEnd', 'debt'].includes(g.phase);
+    const canManage = isMine && !isPassiveSelf() && g.turn.playerId === ui.meId && ['awaitRoll', 'awaitEnd', 'debt'].includes(g.phase);
+    const tradeCandidates = s.players.filter((p) => !p.bankrupt && p.id !== ui.meId);
+    const tileInTrade = (g.trades || []).some((trade) => [...(trade.giveProps || []), ...(trade.wantProps || [])].includes(tile.i));
     const landingBuild = g.settings.buildRule === 'landing';
     const manualBuildOpen = !landingBuild || (
       g.phase === 'awaitEnd' &&
@@ -3806,14 +3870,14 @@
           actions += `<button class="btn btn-primary btn-sm" type="button" data-act="build" data-index="${tile.i}" ${canBuild ? '' : 'disabled'}>${buildLabel}</button>`;
           if (prop.level > 0) {
             const refund = Math.floor(D.getBuildCost(tile) / 2);
-            actions += `<button class="btn btn-ghost btn-sm" type="button" data-act="sellHouse" data-index="${tile.i}" ${canSell ? '' : 'disabled'}>出售一级 +${money(refund)}</button>`;
+            actions += `<button class="btn btn-ghost btn-sm" type="button" data-act="sellHouse" data-index="${tile.i}" ${canSell ? '' : 'disabled'}>拆除一级建筑 +${money(refund)}</button>`;
           }
           if (!prop.mortgaged) {
             const inTrade = (g.trades || []).some((trade) => [...(trade.giveProps || []), ...(trade.wantProps || [])].includes(tile.i));
             const canMortgageHere = ['awaitRoll', 'awaitEnd', 'debt'].includes(g.phase) && !g.auction && !inTrade;
             const canMortgageThis = prop.level === 0 && canMortgageHere;
             actions += `<button class="btn btn-ghost btn-sm" type="button" data-act="mortgage" data-index="${tile.i}" ${canMortgageThis ? '' : 'disabled'}>抵押 +${money(D.getMortgageValue(tile))}</button>`;
-            if (prop.level > 0) actions += '<p class="modal-note" style="width:100%;margin-top:3px">这块地还有建筑，请先出售建筑再抵押。</p>';
+            if (prop.level > 0) actions += '<p class="modal-note" style="width:100%;margin-top:3px">这块地还有建筑，请先拆除建筑再抵押。</p>';
             else if (inTrade) actions += '<p class="modal-note" style="width:100%;margin-top:3px">这块地正在交易邀请中，暂时不能抵押。</p>';
             else if (!canMortgageHere) actions += '<p class="modal-note" style="width:100%;margin-top:3px">当前阶段不能抵押；只能在正常行动或债务处理时操作。</p>';
           }
@@ -3845,10 +3909,32 @@
         if (!actions) actions = '<p class="modal-note">当前没有可执行的操作。</p>';
         else actions = `<div class="property-actions">${actions}</div>`;
       } else if (isMine) {
-        actions = '<p class="modal-note">只有在你的回合（或处理债务时）才能管理这处地产。</p>';
+        const pendingButtons = [];
+        if (tile.type === 'property' && prop.level > 0) {
+          pendingButtons.push('<button class="btn btn-ghost btn-sm" type="button" disabled>拆除一级建筑</button>');
+        }
+        if (!prop.mortgaged) {
+          pendingButtons.push(`<button class="btn btn-ghost btn-sm" type="button" disabled>抵押 +${money(D.getMortgageValue(tile))}</button>`);
+        }
+        actions = `${pendingButtons.length ? `<div class="property-actions">${pendingButtons.join('')}</div>` : ''}<p class="modal-note">只有在你的回合（或处理债务时）才能管理这处地产。</p>`;
       }
     } else {
       rentSection = `<p class="modal-note" style="margin-top:12px">${esc(tile.desc || '这是一格特殊区域，落在上面会触发对应效果。')}</p>`;
+    }
+
+    let tradeAction = '';
+    if (
+      ['property', 'station', 'utility'].includes(tile.type) &&
+      owner && !owner.bankrupt &&
+      tradeCandidates.length &&
+      !isPassiveSelf() &&
+      g.phase !== 'ended'
+    ) {
+      const label = isMine ? '以这块地发起交易' : '发起交易';
+      tradeAction = `<div class="property-actions property-trade-actions">
+        <button class="btn btn-primary btn-sm" type="button" data-act="tradeFromTile" data-index="${tile.i}" data-owner="${esc(owner.id)}" ${tileInTrade ? 'disabled' : ''}>${label}</button>
+        ${tileInTrade ? '<p class="modal-note" style="width:100%;margin-top:3px">这块地正在交易邀请中，暂时不能再发起交易。</p>' : ''}
+      </div>`;
     }
 
     const title = ['property', 'station', 'utility'].includes(tile.type) ? '地契' : '格子详情';
@@ -3861,6 +3947,7 @@
         ${deedBanner(tile, prop, owner, false)}
         ${rentSection}
         ${actions}
+        ${tradeAction}
       `,
       foot: '<button class="btn btn-ghost" type="button" data-act="closeModal">关闭</button>'
     });
@@ -4020,13 +4107,16 @@
     (g.trades || []).forEach((trade) => {
       (trade.giveProps || []).concat(trade.wantProps || []).forEach((index) => activeTradeProps.add(index));
     });
-    const propPicker = (props, name) => {
+    const prefill = ui.tradePrefill || {};
+    const prefillGive = new Set(prefill.giveProps || []);
+    const prefillWant = new Set(prefill.wantProps || []);
+    const propPicker = (props, name, checked) => {
       if (!props.length) return '<p class="modal-note" style="padding:4px 2px">没有可用于交易的地产。</p>';
       return `<div class="prop-picker">${props.map((tile) => {
         const prop = g.properties[tile.i];
         const locked = activeTradeProps.has(tile.i);
         return `<label class="prop-check ${locked ? 'locked' : ''}">
-          <input type="checkbox" name="${name}" value="${tile.i}" ${locked ? 'disabled' : ''}>
+          <input type="checkbox" name="${name}" value="${tile.i}" ${locked ? 'disabled' : ''} ${checked.has(tile.i) ? 'checked' : ''}>
           <span class="swatch" style="--group-color:${esc(groupFor(tile)?.color || '#8a5a3b')}"></span>
           <span>${esc(tile.name)}</span>
           <span class="meta">${locked ? '交易中' : prop.level > 0 ? `${prop.level} 级建筑` : money(tile.price)}</span>
@@ -4049,14 +4139,14 @@
         <div class="trade-form">
           <div class="trade-col">
             <div class="trade-col-title"><span class="dot" style="--player-color:${esc(meP.color)}"></span>${esc(meP.name)} 提供</div>
-            ${propPicker(myProps, 'giveProps')}
+            ${propPicker(myProps, 'giveProps', prefillGive)}
             <div class="field"><span>现金 ${money(meP.cash)} 可用</span><input id="tradeGiveCash" type="number" min="0" step="100" value="0" placeholder="0"></div>
             <div class="trade-total">你提供的地产与现金将交给对方。</div>
           </div>
           <div class="trade-vs">⇄</div>
           <div class="trade-col">
             <div class="trade-col-title"><span class="dot" style="--player-color:${esc(targetP.color)}"></span>${esc(targetP.name)} 提供</div>
-            ${propPicker(theirProps, 'wantProps')}
+            ${propPicker(theirProps, 'wantProps', prefillWant)}
             <div class="field"><span>现金 ${money(targetP.cash)} 可用</span><input id="tradeWantCash" type="number" min="0" step="100" value="0" placeholder="0"></div>
             <div class="trade-total">对方提供的地产与现金将交给你。</div>
           </div>
@@ -4600,6 +4690,10 @@
     if (act === 'resumeControl') {
       sfx('click');
       sendAction('ai.resume');
+      return;
+    }
+    if (act === 'clearOwnerFocus') {
+      clearOwnerFocus();
       return;
     }
     if (act === 'spectateLobby') {
@@ -5190,6 +5284,7 @@
     }
     if (act === 'showPlayer') {
       if (decisionForState()) return;
+      pinOwnerFocus(el.dataset.id);
       openManualModal('player', { id: el.dataset.id });
       sfx('click');
       return;
@@ -5201,12 +5296,44 @@
         return;
       }
       ui.tradeTargetId = other.id;
+      ui.tradePrefill = null;
+      openManualModal('tradeCreate');
+      sfx('click');
+      return;
+    }
+    if (act === 'tradeFromTile') {
+      const g = ui.state && ui.state.game;
+      const index = Number(el.dataset.index);
+      const ownerId = el.dataset.owner || '';
+      if (!g || !playerById(ownerId)) return;
+      const otherPlayers = ui.state.players.filter((p) => !p.bankrupt && p.id !== ui.meId);
+      if (!otherPlayers.length) {
+        toast('暂无可交易对象。', 'error');
+        return;
+      }
+      if (ownerId !== ui.meId) {
+        ui.tradeTargetId = ownerId;
+        ui.tradePrefill = { wantProps: [index], giveProps: [] };
+      } else {
+        ui.tradeTargetId = otherPlayers[0].id;
+        ui.tradePrefill = { giveProps: [index], wantProps: [] };
+      }
       openManualModal('tradeCreate');
       sfx('click');
       return;
     }
     if (act === 'tradeTarget') {
-      ui.tradeTargetId = el.dataset.id;
+      const nextTargetId = el.dataset.id;
+      if (ui.tradePrefill && Array.isArray(ui.tradePrefill.wantProps)) {
+        ui.tradePrefill = {
+          ...ui.tradePrefill,
+          wantProps: ui.tradePrefill.wantProps.filter((index) => {
+            const prop = ui.state.game && ui.state.game.properties[index];
+            return prop && prop.ownerId === nextTargetId;
+          })
+        };
+      }
+      ui.tradeTargetId = nextTargetId;
       ui.forceModal = true;
       renderModals();
       return;
@@ -5236,6 +5363,7 @@
       });
       if (result.ok) {
         ui.manualModal = null;
+        ui.tradePrefill = null;
         ui.forceModal = false;
         renderModals();
       }
@@ -5367,6 +5495,25 @@
     });
   });
   document.addEventListener('keydown', handleKeydown);
+    document.addEventListener('pointerover', (event) => {
+      if (event.pointerType === 'touch' || event.pointerType === 'pen') return;
+      if (!ui.state || !ui.state.game) return;
+      const row = event.target && event.target.closest ? event.target.closest('.player-row') : null;
+      if (!row) return;
+      if (ui.focusOwnerId === row.dataset.id) return;
+      if (ui.focusPreviewId === row.dataset.id) return;
+      ui.focusPreviewId = row.dataset.id;
+      applyOwnerFocus();
+    });
+    document.addEventListener('pointerout', (event) => {
+      if (event.pointerType === 'touch' || event.pointerType === 'pen') return;
+      const row = event.target && event.target.closest ? event.target.closest('.player-row') : null;
+      if (!row) return;
+      if (event.relatedTarget && row.contains(event.relatedTarget)) return;
+      if (ui.focusPreviewId !== row.dataset.id) return;
+      ui.focusPreviewId = null;
+      applyOwnerFocus();
+    });
     setInterval(updateTurnCountdown, 500);
     window.addEventListener('resize', () => {
       if (ui.state && ui.state.phase !== 'lobby') applyBoardScale();
