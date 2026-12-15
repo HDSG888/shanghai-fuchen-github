@@ -1,6 +1,6 @@
 ﻿{
   "name": "shanghai-fuchen",
-  "version": "3.0.2",
+  "version": "3.0.3",
   "private": true,
   "description": "商海浮沉 · 支持 2–6 人局域网联机的大富翁游戏，零第三方依赖。",
   "main": "server.js",
@@ -13,5 +13,6 @@
   },
   "license": "MIT"
 }
+
 
 

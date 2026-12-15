@@ -119,6 +119,8 @@ function createRoom(hostName, client) {
     players: [host],
     game: null,
     nudgeAt: new Map(),
+    chat: [],
+    chatSeq: 0,
     createdAt: Date.now(),
     updatedAt: Date.now(),
     clients: new Set(),
@@ -233,6 +235,7 @@ function buildPublicState(room) {
     settings: room.settings,
     players,
     game,
+    chat: room.chat || [],
     serverTime: Date.now(),
     canStart:
       room.phase === 'lobby' &&
@@ -376,6 +379,22 @@ function validateRoomAction(room, token) {
 
 function requireHost(room, player) {
   if (room.hostId !== player.id) throw new HttpError(403, '只有房主可以执行该操作。', 'NOT_HOST');
+}
+
+function handleChat(room, player, payload) {
+  const text = String(payload && payload.text || '').replace(/\s+/g, ' ').trim().slice(0, 200);
+  if (!text) throw new HttpError(400, '消息不能为空。', 'EMPTY_CHAT');
+  room.chat = Array.isArray(room.chat) ? room.chat : [];
+  room.chatSeq = (room.chatSeq || 0) + 1;
+  room.chat.push({
+    id: room.chatSeq,
+    fromId: player.id,
+    name: player.name,
+    text,
+    at: Date.now()
+  });
+  if (room.chat.length > 100) room.chat.splice(0, room.chat.length - 100);
+  room.updatedAt = Date.now();
 }
 
 function handleNudge(room, player, payload) {
@@ -575,6 +594,14 @@ async function handleAction(req, res) {
     handleNudge(room, player, payload);
     const state = buildPublicState(room);
     room.updatedAt = Date.now();
+    json(res, 200, { ok: true, state, playerId: player.id });
+    return;
+  }
+
+  if (action === 'chat.send') {
+    handleChat(room, player, payload);
+    broadcast(room);
+    const state = buildPublicState(room);
     json(res, 200, { ok: true, state, playerId: player.id });
     return;
   }

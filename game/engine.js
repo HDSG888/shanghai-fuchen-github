@@ -186,7 +186,7 @@ function createGame(options, rng) {
     logSeq: 0,
     pending: null,
     auction: null,
-    trade: null,
+    trades: [],
     tradeSeq: 0,
     winnerId: null,
     bankWon: false,
@@ -342,6 +342,8 @@ function bankRates(game) {
     loanLabel: '2–4.5%',
     loanTiers: LOAN_TIERS,
     overdueRate: LOAN_OVERDUE_RATE,
+    reliefRate: RELIEF_RATE,
+    maxLoan: BANK_MAX_LOAN,
     deposits,
     loans,
     supply,
@@ -360,6 +362,7 @@ function canBuildProperty(game, player, tile) {
   const prop = game.properties[tile.i];
   if (!prop || prop.ownerId !== player.id) return { ok: false, reason: '这不是你的地产。' };
   if (prop.mortgaged) return { ok: false, reason: '抵押中的地产不能建造。' };
+  if (tradePropertyActive(game, tile.i)) return { ok: false, reason: '这块地正在交易邀请中，暂时不能建造。' };
   if (prop.level >= MAX_LEVEL) return { ok: false, reason: '已经达到最高等级。' };
   const ownedGroup = game.board.filter((t) => t.group === tile.group)
     .map((t) => game.properties[t.i])
@@ -699,7 +702,7 @@ function endGame(game, reason, preferredWinner) {
   game.phase = 'ended';
   game.pending = null;
   game.auction = null;
-  game.trade = null;
+  game.trades = [];
   game.turn.extraRoll = false;
   game.endedAt = Date.now();
 
@@ -862,9 +865,10 @@ function advanceTurn(game) {
   }
 
   game.turnCount += 1;
-  if (game.trade && game.turnCount > game.trade.expiresTurn) {
-    addLog(game, 'trade', '交易邀请已超过有效期，自动失效。');
-    game.trade = null;
+  const expiredTrades = (game.trades || []).filter((trade) => game.turnCount > trade.expiresTurn);
+  if (expiredTrades.length) {
+    expiredTrades.forEach(() => addLog(game, 'trade', '交易邀请已超过有效期，自动失效。'));
+    game.trades = (game.trades || []).filter((trade) => game.turnCount <= trade.expiresTurn);
   }
   game.turn = {
     playerId: nextActive.id,
@@ -1414,9 +1418,7 @@ function returnAssetsToBank(game, player) {
   if (game.pending && (game.pending.playerId === player.id || game.pending.debtorId === player.id)) {
     game.pending = null;
   }
-  if (game.trade && (game.trade.fromId === player.id || game.trade.toId === player.id)) {
-    game.trade = null;
-  }
+  game.trades = (game.trades || []).filter((trade) => trade.fromId !== player.id && trade.toId !== player.id);
   return { owned, cash, deposit, loan };
 }
 
@@ -1582,6 +1584,7 @@ function sellHouseAction(game, playerId, index) {
   const prop = game.properties[index];
   if (!prop || prop.ownerId !== playerId) fail('这不是你的地产。', 'NOT_OWNER');
   if (prop.level <= 0) fail('这里没有可出售的建筑。', 'NO_BUILDING');
+  if (tradePropertyActive(game, index)) fail('这块地正在交易邀请中，暂时不能出售建筑。', 'TRADE_ACTIVE');
   const refund = Math.floor(getBuildCost(tile) / 2);
   prop.level -= 1;
   player.cash += refund;
@@ -1599,10 +1602,7 @@ function mortgageAction(game, playerId, index) {
   if (tile.type === 'property' && prop.level > 0) {
     fail('请先出售这块地的建筑，再抵押地产。', 'HAS_BUILDINGS');
   }
-  if (game.trade) {
-    const inTrade = [...(game.trade.giveProps || []), ...(game.trade.wantProps || [])];
-    if (inTrade.includes(index)) fail('这块地正在交易邀请中，暂时不能抵押。', 'TRADE_ACTIVE');
-  }
+  if (tradePropertyActive(game, index)) fail('这块地正在交易邀请中，暂时不能抵押。', 'TRADE_ACTIVE');
   const value = getMortgageValue(tile);
   prop.mortgaged = true;
   player.cash += value;
@@ -1644,6 +1644,14 @@ function requireBankAccess(game, playerId, options) {
   ) {
     return player;
   }
+  if (
+    opts.paymentAllowed &&
+    ['rent', 'debt'].includes(game.phase) &&
+    game.pending &&
+    (game.pending.playerId === playerId || game.pending.debtorId === playerId)
+  ) {
+    return player;
+  }
   fail('当前阶段无法办理银行业务。', 'BAD_PHASE');
 }
 
@@ -1665,7 +1673,7 @@ function bankDepositAction(game, playerId, payload) {
 }
 
 function bankWithdrawAction(game, playerId, payload) {
-  const player = requireBankAccess(game, playerId, { debtAllowed: true, auctionAllowed: true });
+  const player = requireBankAccess(game, playerId, { debtAllowed: true, auctionAllowed: true, paymentAllowed: true });
   const amount = Math.round(Number(payload && payload.amount));
   if (!Number.isFinite(amount) || amount <= 0) fail('请输入有效的取款金额。', 'BAD_AMOUNT');
   if (amount > player.deposit) fail('取款金额不能超过存款余额。', 'NO_DEPOSIT');
@@ -1679,7 +1687,7 @@ function bankWithdrawAction(game, playerId, payload) {
 }
 
 function bankBorrowAction(game, playerId, payload) {
-  const player = requireBankAccess(game, playerId, { debtAllowed: true, auctionAllowed: true });
+  const player = requireBankAccess(game, playerId, { debtAllowed: true, auctionAllowed: true, paymentAllowed: true });
   if (player.arrears > 0) fail('有欠息时不能新增贷款，请先还清欠息。', 'ARREARS_LOCK');
   const amount = bankAmount(payload && payload.amount, BANK_MIN_LOAN, BANK_STEP);
   const available = availableBorrow(game, player);
@@ -1712,6 +1720,47 @@ function bankReliefAction(game, playerId, payload) {
   player.stats.reliefTaken = (player.stats.reliefTaken || 0) + amount;
   player.stats.peakDebt = Math.max(player.stats.peakDebt || 0, player.loan + player.relief + (player.arrears || 0));
   addLog(game, 'bank', `${player.name} 获得 2% 救济贷 ${formatMoney(amount)}，当前救济贷 ${formatMoney(player.relief)}。`);
+}
+
+function bankTopUpPaymentAction(game, playerId) {
+  const player = requireCurrent(game, playerId);
+  if (!['rent', 'debt'].includes(game.phase) || !game.pending) {
+    fail('当前没有需要补足的付款。', 'BAD_PHASE');
+  }
+  const due = Math.max(0, Math.round(Number(game.pending.amount) || 0));
+  if (due <= 0) fail('当前没有需要补足的付款。', 'BAD_PHASE');
+  const need = due - player.cash;
+  if (need <= 0) fail('现金已经足够支付。', 'NO_NEED');
+  const liquidity = bankLiquidity(game);
+  const depositUse = Math.min(player.deposit || 0, need, liquidity);
+  const remaining = need - depositUse;
+  let borrow = 0;
+  if (remaining > 0) {
+    if ((player.arrears || 0) > 0) {
+      fail('有欠息时不能新增贷款，请先还清欠息。', 'ARREARS_LOCK');
+    }
+    const available = Math.min(
+      availableBorrow(game, player),
+      Math.floor(Math.max(0, liquidity - depositUse) / BANK_STEP) * BANK_STEP
+    );
+    borrow = Math.max(BANK_MIN_LOAN, Math.ceil(remaining / BANK_STEP) * BANK_STEP);
+    if (borrow > available) {
+      fail(`当前最多可补足 ${formatMoney(available)}，仍不足以支付缺口 ${formatMoney(need)}。`, 'LOAN_LIMIT');
+    }
+  }
+  player.deposit -= depositUse;
+  player.cash += depositUse;
+  if (borrow > 0) {
+    player.loan += borrow;
+    player.cash += borrow;
+    player.stats.loansTaken = (player.stats.loansTaken || 0) + borrow;
+    player.stats.peakDebt = Math.max(player.stats.peakDebt || 0, player.loan + (player.relief || 0) + (player.arrears || 0));
+  }
+  addLog(
+    game,
+    'bank',
+    `${player.name} 一键补足付款缺口 ${formatMoney(need)}（取款 ${formatMoney(depositUse)}${borrow ? `、借款 ${formatMoney(borrow)}` : ''}）。`
+  );
 }
 
 function bankPayArrearsAction(game, playerId) {
@@ -1809,12 +1858,49 @@ function validateTradeDebt(game, player, giveProps, giveCash, wantProps, wantCas
   }
 }
 
+function activeTradePropertySet(game, exceptId) {
+  const set = new Set();
+  const trades = Array.isArray(game.trades) ? game.trades : [];
+  trades.forEach((trade) => {
+    if (exceptId && trade.id === exceptId) return;
+    (trade.giveProps || []).forEach((index) => set.add(index));
+    (trade.wantProps || []).forEach((index) => set.add(index));
+  });
+  return set;
+}
+
+function tradePropertyActive(game, index, exceptId) {
+  return activeTradePropertySet(game, exceptId).has(index);
+}
+
+function playerHasMandatoryDecision(game, playerId) {
+  if (game.pending) {
+    const p = game.pending;
+    if (p.playerId === playerId || p.debtorId === playerId) return true;
+  }
+  if (game.auction && game.auction.turnId === playerId) return true;
+  return false;
+}
+
+function resolveTrade(game, playerId, rawId, side) {
+  const trades = Array.isArray(game.trades) ? game.trades : [];
+  const id = rawId ? String(rawId) : '';
+  if (id) {
+    const found = trades.find((trade) => trade.id === id);
+    if (!found) fail('交易邀请已失效。', 'NO_TRADE');
+    if (side === 'incoming' && found.toId !== playerId) fail('这笔交易不是发给你的。', 'NOT_YOUR_TRADE');
+    if (side === 'outgoing' && found.fromId !== playerId) fail('只有发起者可以取消交易。', 'NOT_YOUR_TRADE');
+    return found;
+  }
+  const candidates = trades.filter((trade) => (side === 'incoming' ? trade.toId === playerId : trade.fromId === playerId));
+  if (!candidates.length) fail('交易邀请已失效。', 'NO_TRADE');
+  if (candidates.length > 1) fail('请指定要处理的交易邀请。', 'TRADE_ID_REQUIRED');
+  return candidates[0];
+}
+
 function proposeTradeAction(game, playerId, payload) {
   const player = requirePlayer(game, playerId);
   if (player.bankrupt) fail('已淘汰玩家不能发起交易。', 'BANKRUPT');
-  if (!['awaitRoll', 'awaitEnd'].includes(game.phase)) fail('请等待当前行动处理完毕，再发起交易。', 'BAD_PHASE');
-  requireNoDecision(game);
-  if (game.trade) fail('已有一笔待处理的交易邀请。', 'TRADE_EXISTS');
   const data = payload || {};
   const target = requirePlayer(game, data.toId);
   if (target.bankrupt) fail('不能与已淘汰玩家交易。', 'BANKRUPT');
@@ -1825,13 +1911,18 @@ function proposeTradeAction(game, playerId, payload) {
   const wantCash = Math.max(0, Math.round(Number(data.wantCash) || 0));
   if (giveCash > player.cash) fail('你提供的现金超过了持有现金。', 'NO_MONEY');
   if (wantCash > target.cash) fail('对方没有那么多现金。', 'NO_MONEY');
+  const locked = activeTradePropertySet(game);
+  if ([...giveProps, ...wantProps].some((index) => locked.has(index))) {
+    fail('这块地产已在一笔待处理交易中，不能同时用于两笔交易。', 'TRADE_ACTIVE');
+  }
   validateTradeValue(game, player, target, giveProps, giveCash, wantProps, wantCash);
   if (!giveProps.length && !wantProps.length && !giveCash && !wantCash) {
     fail('交易内容不能为空。', 'EMPTY_TRADE');
   }
   const message = String(data.message || '').trim().slice(0, 80);
+  game.trades = Array.isArray(game.trades) ? game.trades : [];
   game.tradeSeq += 1;
-  game.trade = {
+  game.trades.push({
     id: `T${game.tradeSeq}`,
     fromId: playerId,
     toId: target.id,
@@ -1843,22 +1934,24 @@ function proposeTradeAction(game, playerId, payload) {
     createdAt: Date.now(),
     round: game.round,
     expiresTurn: game.turnCount + activePlayers(game).length * 2
-  };
+  });
   addLog(game, 'trade', `${player.name} 向 ${target.name} 发起了一笔交易邀请。`);
 }
 
 function tradeAcceptAction(game, playerId, payload) {
-  if (!game.trade) fail('交易邀请已失效。', 'NO_TRADE');
-  if (game.trade.toId !== playerId) fail('这笔交易不是发给你的。', 'NOT_YOUR_TRADE');
-  if (!['awaitRoll', 'awaitEnd'].includes(game.phase)) fail('当前无法完成交易。', 'BAD_PHASE');
-  requireNoDecision(game);
-  const trade = game.trade;
-  if (payload && payload.id && payload.id !== trade.id) fail('交易邀请已更新，请刷新。', 'NO_TRADE');
+  const trade = resolveTrade(game, playerId, payload && payload.id, 'incoming');
+  if (playerHasMandatoryDecision(game, playerId)) {
+    fail('接收方当前有购买、付款、卡牌或拍卖事项待处理，暂不能接受交易。', 'BAD_PHASE');
+  }
   const from = playerById(game, trade.fromId);
   const to = playerById(game, trade.toId);
   if (!from || !to || from.bankrupt || to.bankrupt) fail('交易方状态已变化。', 'BAD_TRADE');
   const giveProps = sanitizeIndexList(game, from.id, trade.giveProps);
   const wantProps = sanitizeIndexList(game, to.id, trade.wantProps);
+  const locked = activeTradePropertySet(game, trade.id);
+  if ([...giveProps, ...wantProps].some((index) => locked.has(index))) {
+    fail('交易中的地产已被另一笔交易占用。', 'TRADE_ACTIVE');
+  }
   if (trade.giveCash > from.cash) fail(`${from.name} 的现金已不足。`, 'NO_MONEY');
   if (trade.wantCash > to.cash) fail('你的现金已不足。', 'NO_MONEY');
   validateTradeValue(game, from, to, giveProps, trade.giveCash, wantProps, trade.wantCash);
@@ -1875,7 +1968,7 @@ function tradeAcceptAction(game, playerId, payload) {
   from.cash += trade.wantCash;
   from.stats.trades += 1;
   to.stats.trades += 1;
-  game.trade = null;
+  game.trades = (game.trades || []).filter((item) => item.id !== trade.id);
 
   const fromGets = [];
   const toGets = [];
@@ -1891,19 +1984,17 @@ function tradeAcceptAction(game, playerId, payload) {
   checkActive(game);
 }
 
-function tradeRejectAction(game, playerId) {
-  if (!game.trade) fail('交易邀请已失效。', 'NO_TRADE');
-  if (game.trade.toId !== playerId) fail('这笔交易不是发给你的。', 'NOT_YOUR_TRADE');
-  const from = playerById(game, game.trade.fromId);
+function tradeRejectAction(game, playerId, payload) {
+  const trade = resolveTrade(game, playerId, payload && payload.id, 'incoming');
+  const from = playerById(game, trade.fromId);
   addLog(game, 'trade', `${playerIdName(game, playerId)} 拒绝了 ${from ? from.name : '对方'} 的交易邀请。`);
-  game.trade = null;
+  game.trades = (game.trades || []).filter((item) => item.id !== trade.id);
 }
 
-function tradeCancelAction(game, playerId) {
-  if (!game.trade) fail('交易邀请已失效。', 'NO_TRADE');
-  if (game.trade.fromId !== playerId) fail('只有发起者可以取消交易。', 'NOT_YOUR_TRADE');
+function tradeCancelAction(game, playerId, payload) {
+  const trade = resolveTrade(game, playerId, payload && payload.id, 'outgoing');
   addLog(game, 'trade', `${playerIdName(game, playerId)} 取消了交易邀请。`);
-  game.trade = null;
+  game.trades = (game.trades || []).filter((item) => item.id !== trade.id);
 }
 
 function playerIdName(game, playerId) {
@@ -1979,14 +2070,16 @@ function perform(game, playerId, action, payload, rng) {
       return bankRepayAction(game, playerId, data);
     case 'bankPayArrears':
       return bankPayArrearsAction(game, playerId);
+    case 'bankTopUpPayment':
+      return bankTopUpPaymentAction(game, playerId);
     case 'tradePropose':
       return proposeTradeAction(game, playerId, data);
     case 'tradeAccept':
       return tradeAcceptAction(game, playerId, data);
     case 'tradeReject':
-      return tradeRejectAction(game, playerId);
+      return tradeRejectAction(game, playerId, data);
     case 'tradeCancel':
-      return tradeCancelAction(game, playerId);
+      return tradeCancelAction(game, playerId, data);
     default:
       fail('未知操作。', 'UNKNOWN_ACTION');
   }
@@ -2058,7 +2151,7 @@ function toPublic(game) {
     log: game.log,
     pending: game.pending,
     auction: game.auction,
-    trade: game.trade,
+    trades: game.trades || [],
     winnerId: game.winnerId,
     bankWon: Boolean(game.bankWon),
     ranking: game.ranking,

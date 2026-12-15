@@ -431,8 +431,8 @@ test('任何正常阶段玩家都可以发起交易', () => {
     wantCash: 0,
     message: '由非当前玩家发起'
   });
-  assert.ok(game.trade);
-  perform(game, 'a', 'tradeAccept', { id: game.trade.id });
+  assert.ok(game.trades[0]);
+  perform(game, 'a', 'tradeAccept', { id: game.trades[0].id });
   assert.equal(game.properties[1].ownerId, 'a');
   assert.equal(game.properties[3].ownerId, 'b');
   assert.equal(player(game, 'a').cash, 15500);
@@ -557,7 +557,7 @@ test('交易邀请中的地产不能抵押', () => {
     giveCash: 0,
     wantCash: 500
   });
-  assert.ok(game.trade);
+  assert.ok(game.trades[0]);
   assert.throws(() => perform(game, 'a', 'mortgage', { index: 3 }), /交易邀请/);
 });
 
@@ -573,13 +573,13 @@ test('玩家交易：地产与现金同时交割', () => {
     wantCash: 0,
     message: '换一条街'
   });
-  assert.ok(game.trade);
-  perform(game, 'b', 'tradeAccept', { id: game.trade.id });
+  assert.ok(game.trades[0]);
+  perform(game, 'b', 'tradeAccept', { id: game.trades[0].id });
   assert.equal(game.properties[1].ownerId, 'b');
   assert.equal(game.properties[3].ownerId, 'a');
   assert.equal(player(game, 'a').cash, 14500);
   assert.equal(player(game, 'b').cash, 15500);
-  assert.equal(game.trade, null);
+  assert.equal(game.trades.length, 0);
 });
 
 test('有银行债务时等值交易仍可进行', () => {
@@ -594,7 +594,7 @@ test('有银行债务时等值交易仍可进行', () => {
     giveCash: 0,
     wantCash: 100
   });
-  assert.ok(game.trade);
+  assert.ok(game.trades[0]);
 });
 
 test('现金交易也受 60% 对价与债务净转出限制', () => {
@@ -623,11 +623,11 @@ test('带有建筑的地产可以按不低于 60% 估值交易转卖', () => {
     wantCash: cash,
     message: '连房子一起转卖'
   });
-  assert.ok(game.trade);
-  perform(game, 'b', 'tradeAccept', { id: game.trade.id });
+  assert.ok(game.trades[0]);
+  perform(game, 'b', 'tradeAccept', { id: game.trades[0].id });
   assert.equal(game.properties[3].ownerId, 'b');
   assert.equal(game.properties[3].level, 2);
-  assert.equal(game.trade, null);
+  assert.equal(game.trades.length, 0);
 });
 
 test('交易监管：不能以低于 60% 的资产白送地产', () => {
@@ -997,6 +997,76 @@ test('破产后仅剩一人立即获胜', () => {
   perform(game, 'a', 'endTurn');
   assert.equal(game.phase, 'ended');
   assert.equal(game.winnerId, 'a');
+});
+
+test('交易可同时保留多笔，且同一地产不能重复报价', () => {
+  const game = makeGame(2);
+  game.phase = 'purchase';
+  game.pending = { type: 'purchase', playerId: 'a', tileIndex: 1 };
+  perform(game, 'a', 'tradePropose', { toId: 'b', giveCash: 1000, wantCash: 1000 });
+  perform(game, 'b', 'tradePropose', { toId: 'a', giveCash: 500, wantCash: 500 });
+  assert.equal(game.trades.length, 2);
+  assert.equal(game.trades.filter((trade) => trade.toId === 'a').length, 1);
+
+  const second = makeGame(2);
+  second.properties[1].ownerId = 'a';
+  const cash = Math.ceil(second.board[1].price * 0.6);
+  perform(second, 'a', 'tradePropose', { toId: 'b', giveProps: [1], wantCash: cash });
+  assert.throws(
+    () => perform(second, 'a', 'tradePropose', { toId: 'b', giveProps: [1], wantCash: cash }),
+    /另一笔交易|待处理交易/
+  );
+});
+
+test('接收方有待处理决策时不能接受交易', () => {
+  const game = makeGame(2);
+  perform(game, 'a', 'tradePropose', { toId: 'b', giveCash: 1000, wantCash: 1000 });
+  game.phase = 'purchase';
+  game.pending = { type: 'purchase', playerId: 'b', tileIndex: 1 };
+  assert.throws(
+    () => perform(game, 'b', 'tradeAccept', { id: game.trades[0].id }),
+    /待处理/
+  );
+  assert.equal(game.trades.length, 1);
+});
+
+test('付款窗口可用存款+贷款一键补足缺口', () => {
+  const game = makeGame(2);
+  const a = player(game, 'a');
+  a.cash = 100;
+  a.deposit = 500;
+  game.bank.reserve = 200000;
+  game.phase = 'rent';
+  game.pending = { type: 'rent', playerId: 'a', creditorId: 'b', amount: 1200, reason: '租金' };
+  perform(game, 'a', 'bankTopUpPayment', {});
+  assert.equal(a.cash, 1200);
+  assert.equal(a.deposit, 0);
+  assert.equal(a.loan, 600);
+});
+
+test('付款窗口可以在租金阶段自定义取款', () => {
+  const game = makeGame(2);
+  const a = player(game, 'a');
+  a.cash = 100;
+  a.deposit = 500;
+  game.phase = 'rent';
+  game.pending = { type: 'rent', playerId: 'a', creditorId: 'b', amount: 1200, reason: '租金' };
+  perform(game, 'a', 'bankWithdraw', { amount: 200 });
+  assert.equal(a.cash, 300);
+  assert.equal(a.deposit, 300);
+});
+
+test('多笔交易可以按编号分别拒绝或取消', () => {
+  const game = makeGame(3);
+  perform(game, 'a', 'tradePropose', { toId: 'b', giveCash: 1000, wantCash: 1000 });
+  perform(game, 'c', 'tradePropose', { toId: 'b', giveCash: 1000, wantCash: 1000 });
+  assert.equal(game.trades.length, 2);
+  const firstId = game.trades[0].id;
+  perform(game, 'b', 'tradeReject', { id: firstId });
+  assert.equal(game.trades.length, 1);
+  const secondId = game.trades[0].id;
+  perform(game, 'c', 'tradeCancel', { id: secondId });
+  assert.equal(game.trades.length, 0);
 });
 
 test('非法操作被拒绝', () => {

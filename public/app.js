@@ -58,6 +58,8 @@
     clickOrigin: null,
     busyButton: null,
     tab: 'log',
+    chatDraft: '',
+    chatFocused: false,
     helpSection: null,
     manualModal: null,
     modalSig: '',
@@ -66,7 +68,7 @@
     rollInterval: null,
     rollFaces: [1, 1],
     gameoverDismissed: false,
-    lastTradeId: null,
+    lastTradeId: 0,
     forceModal: false,
     sound: true,
     tradeTargetId: null,
@@ -81,6 +83,7 @@
     themeOpen: false,
     lobbyAdvanced: false,
     activeScreen: null,
+    auctionPeek: false,
     nudgeUntil: 0,
     highContrast: false,
     clockOffset: 0,
@@ -206,6 +209,129 @@
 
   function playerBankDebt(p) {
     return p ? (p.loan || 0) + (p.relief || 0) + (p.arrears || 0) : 0;
+  }
+
+  function roundUpMoney(value) {
+    return Math.ceil((Number(value) || 0) / 10) * 10;
+  }
+
+  function projectedSettlement(p, overrides) {
+    const g = ui.state && ui.state.game;
+    const bank = (g && g.bank) || {};
+    const opts = overrides || {};
+    const tiers = Array.isArray(bank.loanTiers) && bank.loanTiers.length
+      ? bank.loanTiers
+      : [{ limit: 20000, rate: 0.02 }, { limit: 50000, rate: 0.03 }, { limit: null, rate: 0.045 }];
+    const loan = Math.max(0, opts.loan !== undefined ? Number(opts.loan) || 0 : Number(p.loan) || 0);
+    const relief = Math.max(0, opts.relief !== undefined ? Number(opts.relief) || 0 : Number(p.relief) || 0);
+    const arrears = Math.max(0, opts.arrears !== undefined ? Number(opts.arrears) || 0 : Number(p.arrears) || 0);
+    const arrearsBaseRaw = opts.arrearsBase !== undefined ? Number(opts.arrearsBase) || 0 : Number(p.arrearsBase) || 0;
+    const cash = Math.max(0, opts.cash !== undefined ? Number(opts.cash) || 0 : Number(p.cash) || 0);
+    const deposit = Math.max(0, opts.deposit !== undefined ? Number(opts.deposit) || 0 : Number(p.deposit) || 0);
+    let remaining = loan;
+    let prev = 0;
+    let fee = 0;
+    for (const tier of tiers) {
+      const rawLimit = tier.limit;
+      const limit = rawLimit === null || rawLimit === undefined || !Number.isFinite(Number(rawLimit))
+        ? Infinity
+        : Number(rawLimit);
+      const width = limit === Infinity ? remaining : Math.max(0, Math.min(remaining, limit - prev));
+      fee += width * (Number(tier.rate) || 0);
+      remaining -= width;
+      prev = limit;
+      if (remaining <= 0) break;
+    }
+    const loanInterest = roundUpMoney(fee);
+    const reliefInterest = roundUpMoney(relief * (Number(bank.reliefRate) || 0.02));
+    const arrearsPenalty = arrears > 0
+      ? roundUpMoney((arrearsBaseRaw > 0 ? arrearsBaseRaw : arrears) * (Number(bank.overdueRate) || 0.05))
+      : 0;
+    const due = loanInterest + reliefInterest + arrearsPenalty;
+    const available = cash + deposit;
+    return {
+      due,
+      interest: loanInterest + reliefInterest,
+      penalty: arrearsPenalty,
+      available,
+      newArrears: Math.max(0, due - available)
+    };
+  }
+
+  function paymentAfterState(p, amount) {
+    let cash = p.cash;
+    let deposit = p.deposit || 0;
+    let need = Math.max(0, Number(amount) || 0);
+    const fromCash = Math.min(cash, need);
+    cash -= fromCash;
+    need -= fromCash;
+    const fromDeposit = Math.min(deposit, need);
+    deposit -= fromDeposit;
+    need -= fromDeposit;
+    return { cash, deposit, loan: p.loan, relief: p.relief, arrears: p.arrears, arrearsBase: p.arrearsBase, shortfall: need };
+  }
+
+  function settlementPreviewHTML(p, after, label) {
+    if (!p) return '';
+    const premise = projectedSettlement(p, after);
+    return `<div class="settlement-preview">
+      <div class="settlement-preview-title">
+        <span>${esc(label || '本次付款后')}</span>
+        ${after && after.shortfall > 0 ? `<em>仍缺 ${money(after.shortfall)}</em>` : ''}
+      </div>
+      <div class="settlement-preview-grid">
+        <div><span>可用现金+存款</span><b>${money(premise.available)}</b></div>
+        <div><span>回合末利息/罚息</span><b>${money(premise.due)}</b></div>
+        <div><span>预计新增欠息</span><b class="${premise.newArrears > 0 ? 'danger' : ''}">${money(premise.newArrears)}</b></div>
+      </div>
+    </div>`;
+  }
+
+  function topUpInfo(p, pending) {
+    const g = ui.state.game;
+    const bank = g.bank || {};
+    const liquidity = Math.max(0, Number(bank.liquidity) || 0);
+    const need = Math.max(0, pending.amount - p.cash);
+    const depositUse = Math.min(p.deposit || 0, need, liquidity);
+    const remaining = need - depositUse;
+    let borrow = 0;
+    let can = true;
+    if (remaining > 0) {
+      if ((p.arrears || 0) > 0) {
+        can = false;
+      } else {
+        const available = Math.min(
+          p.borrowable || 0,
+          Math.floor(Math.max(0, liquidity - depositUse) / BANK_STEP) * BANK_STEP
+        );
+        borrow = Math.max(BANK_MIN_LOAN, Math.ceil(remaining / BANK_STEP) * BANK_STEP);
+        if (borrow > available) can = false;
+      }
+    }
+    return { need, depositUse, borrow, can, remaining };
+  }
+
+  function paymentBankControlsHTML(p, pending) {
+    const g = ui.state.game;
+    const bank = g.bank || {};
+    const deposit = Math.max(0, Number(p.deposit) || 0);
+    const liquidity = Math.max(0, Number(bank.liquidity) || 0);
+    const withdrawMax = Math.min(deposit, liquidity);
+    const info = topUpInfo(p, pending);
+    const canTopUp = info.need > 0 && info.can;
+    if (!withdrawMax && !canTopUp) return '';
+    return `<div class="payment-bank">
+      <div class="payment-bank-head">
+        <b>资金周转</b>
+        <span>存款 ${money(deposit)} · 可借 ${money(p.borrowable || 0)}${canTopUp ? ` · 一键补足 ${money(info.need)}` : ''}</span>
+      </div>
+      <div class="payment-bank-row">
+        <input id="paymentWithdraw" type="number" min="1" step="1" max="${withdrawMax}" placeholder="取款金额" ${withdrawMax > 0 ? '' : 'disabled'}>
+        <button class="btn btn-ghost btn-sm" type="button" data-act="paymentWithdraw" ${withdrawMax > 0 ? '' : 'disabled'}>取款</button>
+        <button class="btn btn-dark btn-sm" type="button" data-act="paymentTopUp" ${canTopUp ? '' : 'disabled'}>${info.need > 0 ? `一键补足缺口 ${money(info.need)}` : '无需补足'}</button>
+      </div>
+      <p class="trade-note">取款按输入金额从存款转入现金；一键补足会先用存款、不足部分再按规则借款，之后仍需点击支付。取款受银行可兑付资金限制。</p>
+    </div>`;
   }
 
   function isMyTurn() {
@@ -1036,15 +1162,20 @@
       sfx('dice');
     }
 
-    const trade = next.game ? next.game.trade : null;
-    if (trade && trade.id !== ui.lastTradeId) {
-      ui.lastTradeId = trade.id;
-      if (trade.toId === ui.meId) {
+    const trades = next.game && Array.isArray(next.game.trades) ? next.game.trades : [];
+    if (!prev || !prev.game || !next.game || prev.game.startedAt !== next.game.startedAt) {
+      ui.lastTradeId = 0;
+    }
+    const latestTradeNo = trades.reduce((max, trade) => Math.max(max, Number(String(trade.id).replace(/\D/g, '')) || 0), 0);
+    if (latestTradeNo > (ui.lastTradeId || 0)) {
+      const freshIncoming = trades.filter((trade) => (Number(String(trade.id).replace(/\D/g, '')) || 0) > (ui.lastTradeId || 0) && trade.toId === ui.meId);
+      ui.lastTradeId = latestTradeNo;
+      if (freshIncoming.length) {
         ui.tab = 'trade';
-        toast(`${playerById(trade.fromId)?.name || '对手'} 发来了交易邀请，可在「交易」页回应。`);
+        const latest = freshIncoming[freshIncoming.length - 1];
+        toast(`${playerById(latest.fromId)?.name || '对手'} 发来了${freshIncoming.length > 1 ? ` ${freshIncoming.length} 笔` : '一笔'}交易邀请，可在「交易」页回应。`);
       }
     }
-    if (!trade) ui.lastTradeId = null;
 
     if (next.game && next.game.phase === 'ended' && (!prev || !prev.game || prev.game.phase !== 'ended')) {
       ui.gameoverDismissed = false;
@@ -1060,6 +1191,7 @@
       ui.tab = 'log';
       ui.bankruptConfirm = false;
     }
+    if (!next.game || !next.game.auction || next.game.phase !== 'auction') ui.auctionPeek = false;
     playStateSounds(prev, next);
     render();
     playTileFx(fxLogs);
@@ -1303,6 +1435,7 @@
     } else {
       showScreen('game');
       $('#game').classList.toggle('focus-board', Boolean(ui.focus));
+      $('#game').classList.toggle('auction-peek', Boolean(ui.auctionPeek && s.game && s.game.phase === 'auction' && s.game.auction));
       $('#game').style.setProperty('--board-scale', String(ui.boardScale || 1));
       renderGameHeader();
       updateTurnCountdown();
@@ -1476,6 +1609,7 @@
       <div class="topbar-right">
         <button class="icon-btn theme-trigger" type="button" data-act="theme" title="切换界面主题" aria-label="切换界面主题"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"></circle><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor" stroke="none"></path></svg></button>
         ${languageChip()}
+        <button class="icon-btn chat-launch" type="button" data-act="openChat" title="聊天" aria-label="聊天">💬</button>
         <button class="icon-btn help-btn" type="button" data-act="help" title="游戏规则" aria-label="游戏规则"><b>?</b></button>
         ${connPill()}
         <details class="topbar-more">
@@ -1551,7 +1685,8 @@
     const activePreset = BOARD_PRESETS[settings.boardSize] || BOARD_PRESETS.large;
     const bankValue = Number(settings.bankReserve) || activePreset.bankReserve;
     const boardCards = `
-      <div class="board-size-grid">
+      <div class="board-size-grid" data-slider data-slider-key="setting:boardSize">
+        <span class="capsule-thumb" aria-hidden="true"></span>
         ${Object.values(BOARD_PRESETS).map((preset) => `
           <button class="board-size-card ${settings.boardSize === preset.id ? 'active' : ''} ${s.players.length > preset.maxPlayers ? 'unavailable' : ''}" type="button"
             data-act="setting" data-key="boardSize" data-value="${preset.id}" ${isHost && s.players.length <= preset.maxPlayers ? '' : 'disabled'}
@@ -2033,13 +2168,13 @@
           actionText = `双骰奖励！再掷一次，或结束本回合。`;
           buttons.push('<button class="btn btn-primary" type="button" data-act="roll">再掷一次</button>');
           buttons.push('<button class="btn btn-ghost" type="button" data-act="endTurn">结束回合</button>');
-          if (g.trade) buttons.push('<button class="btn btn-ghost" type="button" data-act="tab" data-tab="trade">查看交易</button>');
+          if ((g.trades || []).length) buttons.push('<button class="btn btn-ghost" type="button" data-act="tab" data-tab="trade">查看交易</button>');
           else buttons.push('<button class="btn btn-ghost" type="button" data-act="openTrade">发起交易</button>');
         } else {
           actionKicker = 'YOUR TURN';
           actionText = '掷出两枚骰子，沿着城市版图前进。掷出双骰可以再行动一次。';
           buttons.push('<button class="btn btn-primary" type="button" data-act="roll">掷骰子</button>');
-          if (g.trade) buttons.push('<button class="btn btn-ghost" type="button" data-act="tab" data-tab="trade">查看交易</button>');
+          if ((g.trades || []).length) buttons.push('<button class="btn btn-ghost" type="button" data-act="tab" data-tab="trade">查看交易</button>');
           else buttons.push('<button class="btn btn-ghost" type="button" data-act="openTrade">发起交易</button>');
         }
       } else if (g.phase === 'awaitEnd') {
@@ -2061,7 +2196,7 @@
         if (g.turn.extraRoll) buttons.push('<button class="btn btn-ghost" type="button" data-act="roll">再掷一次</button>');
         if (canManualBuild) buttons.push('<button class="btn btn-ghost" type="button" data-act="tab" data-tab="assets">选择地产升级</button>');
         buttons.push('<button class="btn btn-primary" type="button" data-act="endTurn">结束回合</button>');
-        if (g.trade) buttons.push('<button class="btn btn-ghost" type="button" data-act="tab" data-tab="trade">查看交易</button>');
+        if ((g.trades || []).length) buttons.push('<button class="btn btn-ghost" type="button" data-act="tab" data-tab="trade">查看交易</button>');
         else buttons.push('<button class="btn btn-ghost" type="button" data-act="openTrade">发起交易</button>');
       }
     } else {
@@ -2201,13 +2336,14 @@
   function renderSidebar() {
     const s = ui.state;
     const g = s.game;
+    const chatWasFocused = Boolean(document.activeElement && document.activeElement.matches && document.activeElement.matches('[data-chat-input]'));
     const cp = currentPlayer();
     const meP = me();
     const jailRounds = Math.max(1, Number(g.settings.jailRounds) || 1);
     const oldLog = $('[data-log-body]');
     const logAtBottom = oldLog ? oldLog.scrollHeight - oldLog.scrollTop - oldLog.clientHeight < 40 : true;
-    const incomingTrade = g.trade && g.trade.toId === ui.meId;
-    const tradeBadge = incomingTrade ? '<span class="tab-badge">1</span>' : '';
+    const incomingTrades = (g.trades || []).filter((trade) => trade.toId === ui.meId);
+    const tradeBadge = incomingTrades.length ? `<span class="tab-badge">${incomingTrades.length}</span>` : '';
     const players = s.players.slice().sort((a, b) => a.seat - b.seat);
     const playerRows = players.map((p) => {
       const props = ownedProps(p.id).length;
@@ -2219,8 +2355,22 @@
         : p.inJail
           ? `在监狱中 ${Math.min(p.jailTurns || 0, jailRounds)}/${jailRounds}`
           : `在「${posTile ? posTile.name : '起点'}」`;
+      const tagBits = [];
+      if (p.id === s.hostId) tagBits.push('<span class="player-you">房主</span>');
+      if (p.skipNextRoll) tagBits.push('<span class="parking-tag">下回合休息</span>');
+      if (p.loan) tagBits.push(`<span class="loan-tag">贷${compactMoney(p.loan)}</span>`);
+      if (p.relief) tagBits.push(`<span class="loan-tag relief-tag">救济${compactMoney(p.relief)}</span>`);
+      if (p.arrears) tagBits.push(`<span class="loan-tag arrears-tag">欠息${compactMoney(p.arrears)}</span>`);
+      if (p.getOutCards) tagBits.push(`<span>出狱卡×${p.getOutCards}</span>`);
+      if (!p.online) tagBits.push('<span>离线</span>');
+      const tagLine = tagBits.length ? `<div class="player-tag-line">${tagBits.join('')}</div>` : '';
+      const remain = Math.max(0, Math.ceil((ui.nudgeUntil - Date.now()) / 1000));
+      const canNudge = p.online && p.id !== ui.meId && !p.bankrupt;
+      const nudgeBell = canNudge
+        ? `<button class="nudge-btn player-nudge${remain ? ' cooling' : ''}" type="button" data-act="nudge" data-id="${esc(p.id)}" ${remain ? 'disabled' : ''} title="催一下" aria-label="催一下 ${esc(p.name)}"><span class="nudge-bell">🔔</span><b class="nudge-cool">${remain ? `${remain}s` : ''}</b></button>`
+        : '';
       return `
-        <div class="player-row ${p.id === g.turn.playerId && g.phase !== 'ended' ? 'current' : ''} ${p.bankrupt ? 'bankrupt' : ''}"
+        <div class="player-row ${p.id === g.turn.playerId && g.phase !== 'ended' ? 'current' : ''} ${p.bankrupt ? 'bankrupt' : ''} ${canNudge ? 'has-nudge' : ''}"
           style="--row-color:${esc(p.color)}"
           data-act="showPlayer" data-id="${esc(p.id)}" role="button" tabindex="0" title="查看 ${esc(p.name)} 的资产与位置">
           <span class="player-avatar" style="--player-color:${esc(p.color)}">${esc(p.emoji)}<i class="tiny-dot ${online}"></i></span>
@@ -2233,19 +2383,15 @@
             </div>
             <div class="player-sub">
               <span class="player-loc">${esc(location)}</span>
-              <span>${props} 处地产${levels ? ` · ${levels} 级` : ''}</span>
-              ${p.skipNextRoll ? '<span class="parking-tag">下回合休息</span>' : ''}
-              ${p.loan ? `<span class="loan-tag">贷${compactMoney(p.loan)}</span>` : ''}
-              ${p.relief ? `<span class="loan-tag relief-tag">救济${compactMoney(p.relief)}</span>` : ''}
-              ${p.arrears ? `<span class="loan-tag arrears-tag">欠息${compactMoney(p.arrears)}</span>` : ''}
-              ${p.getOutCards ? `<span>出狱卡×${p.getOutCards}</span>` : ''}
-              ${p.online ? '' : '<span>离线</span>'}
+              <span class="player-props">${props} 处地产${levels ? ` · ${levels} 级` : ''}</span>
             </div>
+            ${tagLine}
           </div>
           <div class="player-money">
             <div class="player-cash">${compactMoney(p.cash)}</div>
             <div class="player-assets">资产 ${compactMoney(p.netWorth)}</div>
           </div>
+          ${nudgeBell}
         </div>`;
     }).join('');
     const totalDue = players.reduce((sum, p) => sum + (p.endTurnDue || 0), 0);
@@ -2270,6 +2416,7 @@
     if (ui.tab === 'trade') tabContent = renderTradeTab();
     else if (ui.tab === 'assets') tabContent = renderAssetsTab();
     else if (ui.tab === 'bank') tabContent = renderBankTab();
+    else if (ui.tab === 'chat') tabContent = renderChatTab();
     else tabContent = renderLogTab();
 
     $('#sidebar').innerHTML = `
@@ -2285,8 +2432,9 @@
           <button class="tab-btn ${ui.tab === 'trade' ? 'active' : ''}" type="button" data-act="tab" data-tab="trade">交易${tradeBadge}</button>
           <button class="tab-btn ${ui.tab === 'assets' ? 'active' : ''}" type="button" data-act="tab" data-tab="assets">资产</button>
           <button class="tab-btn ${ui.tab === 'bank' ? 'active' : ''}" type="button" data-act="tab" data-tab="bank">银行</button>
+          <button class="tab-btn ${ui.tab === 'chat' ? 'active' : ''}" type="button" data-act="tab" data-tab="chat">聊天</button>
         </div>
-        <div class="tab-body" data-log-body>${tabContent}</div>
+        <div class="tab-body ${ui.tab === 'chat' ? 'chat-mode' : ''}" data-log-body>${tabContent}</div>
         ${ui.tab === 'log' ? `<div class="side-dashboard-wrap">${logDashboardHTML()}</div>` : ''}
       </section>
       <div class="side-footer"><span>房间 ${esc(s.code)}</span><span>${phaseLabel(g)}</span>${s.hostId === ui.meId ? '<button class="side-rule-btn danger" type="button" data-act="closeRoom">关闭房间</button>' : ''}<button class="side-rule-btn" type="button" data-act="theme">主题</button><button class="side-rule-btn" type="button" data-act="help">规则</button></div>`;
@@ -2294,6 +2442,13 @@
     if (ui.tab === 'log' && logAtBottom) {
       const body = $('[data-log-body]');
       if (body) body.scrollTop = body.scrollHeight;
+    }
+    if (ui.tab === 'chat') {
+      if (chatWasFocused) ui.chatFocused = true;
+      requestAnimationFrame(() => {
+        scrollChatToBottom();
+        restoreChatFocus();
+      });
     }
     void meP;
     void cp;
@@ -2445,58 +2600,153 @@
     return items.length ? items.join('') : '<span class="trade-chip">无</span>';
   }
 
+  function chatTime(ts) {
+    const d = new Date(Number(ts) || Date.now());
+    return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  }
+
+  function chatMessagesHTML() {
+    const chat = ui.state && Array.isArray(ui.state.chat) ? ui.state.chat : [];
+    if (!chat.length) {
+      return '<div class="empty-note chat-empty">还没有消息，说点什么吧。</div>';
+    }
+    return chat.map((message) => {
+      const author = playerById(message.fromId);
+      const mine = message.fromId === ui.meId;
+      const color = author ? author.color : '#7b8c82';
+      const emoji = author ? author.emoji : '●';
+      return `<div class="chat-msg ${mine ? 'mine' : ''}">
+        <span class="chat-avatar" style="--player-color:${esc(color)}">${esc(emoji)}</span>
+        <div class="chat-bubble">
+          <div class="chat-meta"><b>${esc(message.name || (author ? author.name : '玩家'))}</b><time>${chatTime(message.at)}</time></div>
+          <p>${esc(message.text || '')}</p>
+        </div>
+      </div>`;
+    }).join('');
+  }
+
+  function chatComposerHTML() {
+    return `<div class="chat-composer">
+      <input id="chatInput" data-chat-input type="text" maxlength="200" autocomplete="off"
+        placeholder="输入消息…" value="${esc(ui.chatDraft || '')}" aria-label="聊天消息">
+      <button class="btn btn-primary btn-sm" type="button" data-act="chatSend">发送</button>
+    </div>`;
+  }
+
+  function renderChatTab() {
+    return `<div class="chat-tab">
+      <div class="chat-list">${chatMessagesHTML()}</div>
+      ${chatComposerHTML()}
+    </div>`;
+  }
+
+  function chatModal() {
+    const s = ui.state;
+    if (!s) return '';
+    return modalShell({
+      eyebrow: 'ROOM CHAT',
+      title: '房间聊天',
+      sub: `房间 ${s.code}`,
+      dismissible: true,
+      narrow: true,
+      body: renderChatTab(),
+      foot: '<button class="btn btn-ghost" type="button" data-act="closeModal">关闭</button>'
+    });
+  }
+
+  function restoreChatFocus() {
+    if (!ui.chatFocused) return;
+    const input = document.querySelector('[data-chat-input]');
+    if (!input) return;
+    if (document.activeElement !== input) input.focus();
+    try {
+      input.setSelectionRange(input.value.length, input.value.length);
+    } catch (err) {
+      /* ignore */
+    }
+  }
+
+  function scrollChatToBottom() {
+    const list = document.querySelector('#sidebar .chat-list, #modalRoot .chat-list');
+    if (list) list.scrollTop = list.scrollHeight;
+  }
+
+  async function sendChatText() {
+    const input = document.querySelector('[data-chat-input]');
+    const text = String(input ? input.value : (ui.chatDraft || '')).trim();
+    if (!text || !ui.session) return;
+    ui.chatDraft = '';
+    if (input) input.value = '';
+    try {
+      const data = await api('/api/action', {
+        code: ui.session.code,
+        token: ui.session.token,
+        action: 'chat.send',
+        payload: { text }
+      });
+      if (data && data.state) applyState(data.state, 'action');
+      ui.chatFocused = true;
+      requestAnimationFrame(() => {
+        scrollChatToBottom();
+        restoreChatFocus();
+      });
+    } catch (err) {
+      ui.chatDraft = text;
+      toast(err.message || '消息发送失败。', 'error');
+      requestAnimationFrame(restoreChatFocus);
+    }
+  }
+
   function renderTradeTab() {
     const s = ui.state;
     const g = s.game;
-    const trade = g.trade;
-    const canTrade = isNormalPhase(g);
-    if (trade) {
+    const p = me();
+    const trades = Array.isArray(g.trades) ? g.trades : [];
+    const anotherPlayer = s.players.some((item) => !item.bankrupt && item.id !== ui.meId);
+    const canStart = Boolean(p && !p.bankrupt && anotherPlayer && g.phase !== 'ended');
+    const busy = Boolean(
+      (g.pending && (g.pending.playerId === ui.meId || g.pending.debtorId === ui.meId)) ||
+      (g.auction && g.auction.turnId === ui.meId)
+    );
+    const tradeCards = trades.map((trade) => {
       const from = playerById(trade.fromId);
       const to = playerById(trade.toId);
       const fromProps = trade.giveProps.map((i) => BOARD[i]);
       const toProps = trade.wantProps.map((i) => BOARD[i]);
-      const canRespond = ['awaitRoll', 'awaitEnd'].includes(g.phase);
+      const incoming = trade.toId === ui.meId;
+      const outgoing = trade.fromId === ui.meId;
       let actions = '';
-      if (trade.toId === ui.meId) {
+      if (incoming) {
         actions = `
-          <button class="btn btn-primary btn-sm" type="button" data-act="tradeAccept" ${canRespond ? '' : 'disabled'}>接受交易</button>
-          <button class="btn btn-ghost btn-sm" type="button" data-act="tradeReject">拒绝</button>`;
-      } else if (trade.fromId === ui.meId) {
-        actions = '<button class="btn btn-ghost btn-sm" type="button" data-act="tradeCancel">取消邀请</button>';
+          <button class="btn btn-primary btn-sm" type="button" data-act="tradeAccept" data-id="${esc(trade.id)}" ${busy ? 'disabled' : ''}>接受交易</button>
+          <button class="btn btn-ghost btn-sm" type="button" data-act="tradeReject" data-id="${esc(trade.id)}">拒绝</button>`;
+      } else if (outgoing) {
+        actions = `<button class="btn btn-ghost btn-sm" type="button" data-act="tradeCancel" data-id="${esc(trade.id)}">取消邀请</button>`;
       }
-      return `
-        <div class="trade-tab">
-          <div class="trade-offer">
-            <div class="trade-parties"><span>${esc(from ? from.name : '—')}</span><span class="trade-arrow">⇄</span><span>${esc(to ? to.name : '—')}</span></div>
-            <div class="trade-items">
-              <div class="trade-side"><b>${esc(from ? from.name : '')} 提供</b>${tradeSideItems(fromProps, trade.giveCash)}</div>
-              <div class="trade-side"><b>${esc(to ? to.name : '')} 提供</b>${tradeSideItems(toProps, trade.wantCash)}</div>
-            </div>
-            <div class="trade-bank-row">
-              <span>${esc(from ? from.name : '')} 银行债务 <b>${money(playerBankDebt(from))}</b></span>
-              <span>${esc(to ? to.name : '')} 银行债务 <b>${money(playerBankDebt(to))}</b></span>
-            </div>
-            ${trade.message ? `<p class="trade-message">“${esc(trade.message)}”</p>` : ''}
-            ${actions ? `<div class="trade-actions">${actions}</div>` : '<p class="trade-note">等待交易双方回应。</p>'}
-          </div>
-          <p class="trade-note">地产可以连同建筑一起交易；抵押地产会连同抵押状态一起转让。邀请有效期约 2 轮。</p>
-        </div>`;
-    }
-
-    if (canTrade) {
-      return `
-        <div class="trade-tab">
-          <div class="empty-note" style="padding:18px 10px 8px"><b>谈判桌上见</b>任何玩家都可以在正常阶段发起交易：用现金和地产交换你需要的街区，对方可以直接接受或拒绝。</div>
-          <button class="btn btn-primary btn-block" type="button" data-act="openTrade">发起交易邀请</button>
-          <p class="trade-note">房间内同时只能保留一笔待回应交易，邀请有效期约 2 轮。对方接受后立即完成资产交割。</p>
-        </div>`;
-    }
-    return `
-      <div class="trade-tab">
-        <div class="empty-note" style="padding:22px 10px 8px"><b>暂无交易邀请</b>当前有购买、卡牌、加盖或拍卖事项待处理，处理完毕后即可发起交易。</div>
-        <button class="btn btn-ghost btn-block" type="button" disabled>暂不可发起交易</button>
-        <p class="trade-note">交易是打破僵局的关键：用一笔现金换下整组街区，或把负担甩给对手。</p>
+      return `<div class="trade-offer ${incoming ? 'incoming' : outgoing ? 'outgoing' : 'watching'}">
+        <div class="trade-privacy">${incoming ? '发给你的邀请' : outgoing ? '你发出的邀请' : '其他玩家的交易'}</div>
+        <div class="trade-parties"><span>${esc(from ? from.name : '—')}</span><span class="trade-arrow">⇄</span><span>${esc(to ? to.name : '—')}</span></div>
+        <div class="trade-items">
+          <div class="trade-side"><b>${esc(from ? from.name : '')} 提供</b>${tradeSideItems(fromProps, trade.giveCash)}</div>
+          <div class="trade-side"><b>${esc(to ? to.name : '')} 提供</b>${tradeSideItems(toProps, trade.wantCash)}</div>
+        </div>
+        <div class="trade-bank-row">
+          <span>${esc(from ? from.name : '')} 银行债务 <b>${money(playerBankDebt(from))}</b></span>
+          <span>${esc(to ? to.name : '')} 银行债务 <b>${money(playerBankDebt(to))}</b></span>
+        </div>
+        ${trade.message ? `<p class="trade-message">“${esc(trade.message)}”</p>` : ''}
+        ${actions ? `<div class="trade-actions">${actions}</div>` : '<p class="trade-note">等待交易双方回应。</p>'}
       </div>`;
+    }).join('');
+
+    return `<div class="trade-tab">
+      <button class="btn btn-primary btn-block" type="button" data-act="openTrade" ${canStart ? '' : 'disabled'}>发起新交易</button>
+      ${trades.length
+        ? `${tradeCards}<p class="trade-note">可同时存在多笔待处理交易；同一块地产只能出现在一笔交易中。邀请有效期约 2 轮。</p>`
+        : '<div class="empty-note" style="padding:18px 10px 8px"><b>谈判桌上见</b>任何玩家都可以在任意回合发起交易，用现金和地产交换你需要的街区。可同时保留多笔待回应邀请。</div>'
+      }
+      ${trades.length && busy ? '<p class="trade-note">你当前有待处理的购买、付款、卡牌或拍卖事项，处理完毕后才能接受交易。</p>' : ''}
+    </div>`;
   }
 
   function renderAssetsTab() {
@@ -2602,6 +2852,7 @@
 
   function renderModals() {
     if (ui.motionLock) return;
+    const chatWasFocused = Boolean(document.activeElement && document.activeElement.matches && document.activeElement.matches('[data-chat-input]'));
     const root = $('#modalRoot');
     if (!ui.state) {
       if (ui.manualModal && ui.manualModal.type === 'help') {
@@ -2622,6 +2873,15 @@
       return;
     }
     const decision = decisionForState();
+    if (decision && decision.type === 'auction' && ui.auctionPeek && !ui.manualModal) {
+      const sig = 'auction-peek';
+      if (!ui.forceModal && root.dataset.sig === sig && root.firstElementChild) return;
+      root.dataset.sig = sig;
+      ui.modalSig = sig;
+      ui.forceModal = false;
+      root.innerHTML = auctionPeekBar();
+      return;
+    }
     if (decision && !(ui.manualModal && ['bank', 'player', 'due'].includes(ui.manualModal.type))) {
       if (ui.manualModal) ui.manualModal = null;
       if (
@@ -2661,6 +2921,13 @@
     ui.forceModal = false;
     root.innerHTML = modalFor(manual.type, manual.payload);
     if (manual.type === 'help') setupHelpTabs();
+    if (manual.type === 'chat') {
+      if (chatWasFocused) ui.chatFocused = true;
+      requestAnimationFrame(() => {
+        scrollChatToBottom();
+        restoreChatFocus();
+      });
+    }
     if (root.querySelector('#tradeReview')) requestAnimationFrame(updateTradeReview);
   }
 
@@ -2754,6 +3021,10 @@
     }
     if (manual.type === 'player') return `player:${manual.payload.id}:${g.turn.playerId}`;
     if (manual.type === 'due') return `due:${g.turnCount}:${s.players.map((p) => p.endTurnDue || 0).join(',')}`;
+    if (manual.type === 'chat') {
+      const chat = s.chat || [];
+      return `chat:${chat.length}:${chat.length ? chat[chat.length - 1].id : 0}`;
+    }
     if (manual.type === 'largeBoardWarning') return `largeBoard:${manual.payload.size}`;
     if (manual.type === 'help') return 'help';
     return manual.type;
@@ -2775,6 +3046,7 @@
     if (type === 'largeBoardWarning') return largeBoardWarningModal(payload.size);
     if (type === 'help') return helpModal();
     if (type === 'qr') return qrInviteModal();
+    if (type === 'chat') return chatModal();
     if (type === 'language') return languageModal();
     return '';
   }
@@ -2855,13 +3127,22 @@
 
   function purchaseFundingInfo(tile, p, g) {
     const cash = p ? p.cash : 0;
+    const deposit = p ? (p.deposit || 0) : 0;
+    const loan = p ? (p.loan || 0) : 0;
     const shortfall = Math.max(0, tile.price - cash);
     const info = { shortfall, options: [] };
     if (shortfall <= 0) {
-      info.options.push({ mode: 'cash', label: '购买', amountText: money(tile.price), detail: '' });
+      info.options.push({
+        mode: 'cash',
+        label: '购买',
+        amountText: money(tile.price),
+        detail: '',
+        cashAfter: cash - tile.price,
+        depositAfter: deposit,
+        loanAfter: loan
+      });
       return info;
     }
-    const deposit = p ? (p.deposit || 0) : 0;
     const liquidity = Math.max(0, Number(g.bank && g.bank.liquidity) || 0);
     const loanAmount = Math.max(BANK_MIN_LOAN, Math.ceil(shortfall / BANK_STEP) * BANK_STEP);
     if (deposit >= shortfall && liquidity >= shortfall) {
@@ -2869,7 +3150,10 @@
         mode: 'deposit',
         label: '从存款补足并买下',
         amountText: money(shortfall),
-        detail: `取款 ${money(shortfall)} · 存款余额 ${money(deposit - shortfall)}`
+        detail: `取款 ${money(shortfall)} · 存款余额 ${money(deposit - shortfall)}`,
+        cashAfter: 0,
+        depositAfter: deposit - shortfall,
+        loanAfter: loan
       });
     }
     if ((p.arrears || 0) === 0 && (p.borrowable || 0) >= loanAmount) {
@@ -2877,7 +3161,10 @@
         mode: 'loan',
         label: '借款补足并买下',
         amountText: money(loanAmount),
-        detail: `借款 ${money(loanAmount)}`
+        detail: `借款 ${money(loanAmount)}`,
+        cashAfter: cash + loanAmount - tile.price,
+        depositAfter: deposit,
+        loanAfter: loan + loanAmount
       });
     }
     if (deposit > 0 && !info.options.some((option) => option.mode === 'deposit')) {
@@ -2893,7 +3180,10 @@
           mode: 'mixed',
           label: '存款+贷款补足并买下',
           amountText: money(shortfall),
-          detail: `取款 ${money(depositUse)} · 借款 ${money(mixedLoan)}`
+          detail: `取款 ${money(depositUse)} · 借款 ${money(mixedLoan)}`,
+          cashAfter: cash + depositUse + mixedLoan - tile.price,
+          depositAfter: deposit - depositUse,
+          loanAfter: loan + mixedLoan
         });
       }
     }
@@ -2905,14 +3195,24 @@
     const g = s.game;
     const pending = g.pending;
     const tile = BOARD[pending.tileIndex];
-    const cash = me().cash;
+    const p = me();
+    const cash = p.cash;
     const canBuy = cash >= tile.price;
-    const funding = purchaseFundingInfo(tile, me(), g);
-    const fundingRows = funding.options.map((option) => `
-      <div class="purchase-funding-row">
+    const funding = purchaseFundingInfo(tile, p, g);
+    const fundingRows = funding.options.map((option) => {
+      const preview = option.cashAfter !== undefined
+        ? projectedSettlement(p, {
+          cash: option.cashAfter,
+          deposit: option.depositAfter,
+          loan: option.loanAfter
+        })
+        : null;
+      return `<div class="purchase-funding-row">
         <b>${option.label}</b>
         <span class="purchase-funding-terms"><em>${option.amountText}</em>${option.detail ? ` · <span>${option.detail}</span>` : ''}</span>
-      </div>`).join('');
+        ${preview ? `<div class="purchase-funding-preview">付款后可用 ${money(preview.available)} · 回合末利息/罚息 ${money(preview.due)} · 预计新增欠息 <b class="${preview.newArrears > 0 ? 'danger' : ''}">${money(preview.newArrears)}</b></div>` : ''}
+      </div>`;
+    }).join('');
     return modalShell({
       eyebrow: 'LANDED · MAKE A DEAL',
       title: '买下这块地吗？',
@@ -2925,7 +3225,7 @@
           <div style="text-align:right"><div class="label">${canBuy ? '成交后余额' : '还差现金'}</div><div class="value ${canBuy ? '' : 'danger'}">${money(canBuy ? cash - tile.price : funding.shortfall)}</div></div>
         </div>
         ${canBuy
-          ? '<p class="modal-note">买下后，其他玩家落在该格需要支付租金；再次回到这里即可加盖，集齐同色街区后空地租金翻倍。</p>'
+          ? `${settlementPreviewHTML(p, { cash: cash - tile.price, deposit: p.deposit, loan: p.loan }, '本次付款后')}<p class="modal-note">买下后，其他玩家落在该格需要支付租金；再次回到这里即可加盖，集齐同色街区后空地租金翻倍。</p>`
           : funding.options.length
             ? `<p class="modal-note">现金不足，可以用以下方式补足并买下；需要你明确选择一种方式。</p><div class="purchase-funding-list">${fundingRows}</div>`
             : '<p class="modal-note" style="color:#a44738">现金、存款与可用贷款额度都不足以补足。放弃后该地产将进入拍卖，所有玩家均可竞拍。</p>'}
@@ -3015,6 +3315,7 @@
     const owner = playerById(pending.creditorId);
     const p = me();
     const short = p.cash < pending.amount;
+    const previewAfter = paymentAfterState(p, pending.amount);
     return modalShell({
       eyebrow: 'LANDED ON A PROPERTY',
       title: `抵达「${esc(tile ? tile.name : '地产')}」`,
@@ -3022,13 +3323,16 @@
       dismissible: false,
       narrow: true,
       body: `
+        ${deedBanner(tile, g.properties[pending.tileIndex], owner, true)}
         <div class="rent-receipt">
           <div class="rent-row"><span>业主</span><b>${esc(owner ? owner.emoji : '')} ${esc(owner ? owner.name : '银行')}</b></div>
           <div class="rent-row"><span>地皮</span><b>${esc(tile ? tile.name : '')}</b></div>
           <div class="rent-row"><span>应付租金</span><b class="red">${money(pending.amount)}</b></div>
           <div class="rent-row"><span>你的现金</span><b>${money(p.cash)}</b></div>
           ${short ? '<p class="rent-warning">现金不足。支付后将进入债务处理，需要变卖资产或融资。</p>' : ''}
-        </div>`,
+        </div>
+        ${settlementPreviewHTML(p, previewAfter, '本次付款后')}
+        ${short ? paymentBankControlsHTML(p, pending) : ''}`,
       foot: `<button class="btn btn-primary" type="button" data-act="payRent">向 ${esc(owner ? owner.name : '房东')} 支付 ${money(pending.amount)}</button>`
     });
   }
@@ -3089,6 +3393,7 @@
       Math.max(BANK_MIN_LOAN, Math.ceil(shortfall / BANK_STEP) * BANK_STEP)
     );
     const canBorrow = p.borrowable >= BANK_MIN_LOAN && borrowNeed >= BANK_MIN_LOAN;
+    const previewAfter = paymentAfterState(p, debt.amount);
     const rows = owned.map((tile) => {
       const prop = g.properties[tile.i];
       if (prop.level > 0) {
@@ -3110,10 +3415,10 @@
           </div>`;
       }
       let canMortgage = prop.level === 0;
-      if (g.trade) {
-        const inTrade = [...(g.trade.giveProps || []), ...(g.trade.wantProps || [])];
-        if (inTrade.includes(tile.i)) canMortgage = false;
-      }
+      const inTrade = (g.trades || []).some((trade) =>
+        [...(trade.giveProps || []), ...(trade.wantProps || [])].includes(tile.i)
+      );
+      if (inTrade) canMortgage = false;
       return `
         <div class="asset-sell-row">
           <span class="asset-dot" style="--group-color:${esc(groupFor(tile)?.color || '#8a5a3b')}"></span>
@@ -3140,14 +3445,8 @@
           <div style="text-align:right"><div class="label">当前现金</div><div class="value">${money(cash)}</div></div>
         </div>
         <div class="pay-progress"><i style="width:${progress}%"></i></div>
-        <div class="debt-bank">
-          <div class="debt-bank-head"><b>银行救援</b><span>存款 ${money(p.deposit)} · 可借 ${money(p.borrowable)}</span></div>
-          <div class="debt-bank-actions">
-            <button class="btn btn-ghost btn-sm" type="button" data-act="debtBankWithdraw" ${p.deposit > 0 ? '' : 'disabled'}>取出全部存款 +${money(p.deposit)}</button>
-            <button class="btn btn-dark btn-sm" type="button" data-act="debtBankBorrow" ${canBorrow ? '' : 'disabled'}>借入 ${money(canBorrow ? borrowNeed : 0)}</button>
-          </div>
-          <p class="trade-note">借款会立即到账，但每轮按当前 ${pct(ui.state.game.bank.loanRate)} 利率计入本金；取款受银行可贷资金限制。</p>
-        </div>
+        ${settlementPreviewHTML(p, previewAfter, '本次付款后')}
+        ${paymentBankControlsHTML(p, debt)}
         <div class="asset-sell-list">${rows || '<div class="empty-note" style="padding:14px">名下没有可变卖的资产。</div>'}</div>
         ${ui.bankruptConfirm ? `
           <div class="money-row" style="margin-top:12px;background:rgba(201,83,71,.1);border:1px solid rgba(201,83,71,.24)">
@@ -3232,8 +3531,18 @@
           <p class="auction-wait">正在等待 <b>${esc(bidder ? bidder.name : '玩家')}</b> 出价或放弃。${bidder && !bidder.online ? ' 对方当前离线。' : ''}</p>
         `}
       `,
-      foot: `<p class="modal-note" style="margin-right:auto">拍卖所得归银行。出价最高者获得地契，其他人不承担费用。</p>`
+      foot: `<p class="modal-note" style="margin-right:auto">拍卖所得归银行。出价最高者获得地契，其他人不承担费用。</p><button class="btn btn-ghost" type="button" data-act="auctionPeek">查看地块位置</button>`
     });
+  }
+
+  function auctionPeekBar() {
+    const g = ui.state && ui.state.game;
+    if (!g || !g.auction) return '';
+    const tile = BOARD[g.auction.tileIndex];
+    return `<div class="auction-peek-bar" role="status">
+      <span class="auction-peek-label"><i>🔨</i><span>拍卖地块</span> <b>${esc(tile ? tile.name : '')}</b></span>
+      <button class="btn btn-primary btn-sm" type="button" data-act="showAuction">返回拍卖</button>
+    </div>`;
   }
 
   function gameoverModal() {
@@ -3358,7 +3667,7 @@
             actions += `<button class="btn btn-ghost btn-sm" type="button" data-act="sellHouse" data-index="${tile.i}" ${canSell ? '' : 'disabled'}>出售一级 +${money(refund)}</button>`;
           }
           if (!prop.mortgaged) {
-            const inTrade = Boolean(g.trade) && [...(g.trade.giveProps || []), ...(g.trade.wantProps || [])].includes(tile.i);
+            const inTrade = (g.trades || []).some((trade) => [...(trade.giveProps || []), ...(trade.wantProps || [])].includes(tile.i));
             const canMortgageHere = ['awaitRoll', 'awaitEnd', 'debt'].includes(g.phase) && !g.auction && !inTrade;
             const canMortgageThis = prop.level === 0 && canMortgageHere;
             actions += `<button class="btn btn-ghost btn-sm" type="button" data-act="mortgage" data-index="${tile.i}" ${canMortgageThis ? '' : 'disabled'}>抵押 +${money(D.getMortgageValue(tile))}</button>`;
@@ -3564,15 +3873,20 @@
     const target = playerById(ui.tradeTargetId);
     const myProps = ownedProps(ui.meId);
     const theirProps = ownedProps(ui.tradeTargetId);
+    const activeTradeProps = new Set();
+    (g.trades || []).forEach((trade) => {
+      (trade.giveProps || []).concat(trade.wantProps || []).forEach((index) => activeTradeProps.add(index));
+    });
     const propPicker = (props, name) => {
       if (!props.length) return '<p class="modal-note" style="padding:4px 2px">没有可用于交易的地产。</p>';
       return `<div class="prop-picker">${props.map((tile) => {
         const prop = g.properties[tile.i];
-        return `<label class="prop-check">
-          <input type="checkbox" name="${name}" value="${tile.i}">
+        const locked = activeTradeProps.has(tile.i);
+        return `<label class="prop-check ${locked ? 'locked' : ''}">
+          <input type="checkbox" name="${name}" value="${tile.i}" ${locked ? 'disabled' : ''}>
           <span class="swatch" style="--group-color:${esc(groupFor(tile)?.color || '#8a5a3b')}"></span>
           <span>${esc(tile.name)}</span>
-          <span class="meta">${prop.level > 0 ? `${prop.level} 级建筑` : money(tile.price)}</span>
+          <span class="meta">${locked ? '交易中' : prop.level > 0 ? `${prop.level} 级建筑` : money(tile.price)}</span>
         </label>`;
       }).join('')}</div>`;
     };
@@ -3581,7 +3895,7 @@
     return modalShell({
       eyebrow: 'NEGOTIATION · TRADE',
       title: '发起交易',
-      sub: '现金 + 地产自由组合，对方接受后立即交割。',
+      sub: '现金 + 地产自由组合，对方接受后立即交割；可同时保留多笔待处理邀请。',
       dismissible: true,
       wide: true,
       body: `
@@ -3614,7 +3928,7 @@
           </div>
         </div>
         <div id="tradeReview" class="trade-review"></div>
-        <p class="trade-note">带建筑的地产可以连同建筑一起交易；抵押中的地产会连同抵押状态一起交割。银行监管：收到资产不得低于给出资产的 <b>60%</b>；有贷款或欠息的一方不能净转出资产，必须等价或净转入。</p>
+        <p class="trade-note">带建筑的地产可以连同建筑一起交易；抵押中的地产会连同抵押状态一起交割。正在其他交易中的地产暂时不能重复选择。银行监管：收到资产不得低于给出资产的 <b>60%</b>；有贷款或欠息的一方不能净转出资产，必须等价或净转入。</p>
       `,
       foot: `
         <button class="btn btn-ghost" type="button" data-act="closeModal">取消</button>
@@ -4079,8 +4393,8 @@
       closeModalAnimated();
       return;
     }
-    if (ui.motionLock && !['theme', 'themeChoice', 'closeTheme', 'contrast', 'language', 'languagePick', 'languageStress', 'languageConfirm', 'languageCancel', 'help', 'closeModal'].includes(act)) return;
-    if (ui.busy && !['copyInvite', 'copyCode', 'sound', 'tab', 'tradeTarget', 'help', 'showResult', 'theme', 'themeChoice', 'closeTheme', 'contrast', 'language', 'languagePick', 'languageStress', 'languageConfirm', 'languageCancel'].includes(act)) return;
+    if (ui.motionLock && !['theme', 'themeChoice', 'closeTheme', 'contrast', 'language', 'languagePick', 'languageStress', 'languageConfirm', 'languageCancel', 'help', 'closeModal', 'chatSend'].includes(act)) return;
+    if (ui.busy && !['copyInvite', 'copyCode', 'sound', 'tab', 'tradeTarget', 'help', 'showResult', 'theme', 'themeChoice', 'closeTheme', 'contrast', 'language', 'languagePick', 'languageStress', 'languageConfirm', 'languageCancel', 'chatSend'].includes(act)) return;
 
     if (act === 'theme') {
       ui.themeOpen = !ui.themeOpen;
@@ -4115,6 +4429,7 @@
     }
     if (act === 'tab') {
       ui.tab = el.dataset.tab || 'log';
+      ui.chatFocused = ui.tab === 'chat';
       renderSidebar();
       sfx('click');
       return;
@@ -4242,7 +4557,22 @@
     }
     if (act === 'showAuction') {
       ui.manualModal = null;
+      ui.auctionPeek = false;
+      const gameEl = $('#game');
+      if (gameEl) gameEl.classList.remove('auction-peek');
+      ui.forceModal = true;
       renderModals();
+      return;
+    }
+    if (act === 'auctionPeek') {
+      if (!ui.state || !ui.state.game || !ui.state.game.auction) return;
+      ui.auctionPeek = true;
+      ui.manualModal = null;
+      const gameEl = $('#game');
+      if (gameEl) gameEl.classList.add('auction-peek');
+      ui.forceModal = true;
+      renderModals();
+      sfx('click');
       return;
     }
     if (act === 'ready') {
@@ -4527,6 +4857,16 @@
       sfx('click');
       return;
     }
+    if (act === 'openChat') {
+      ui.chatFocused = true;
+      openManualModal('chat');
+      sfx('click');
+      return;
+    }
+    if (act === 'chatSend') {
+      sendChatText();
+      return;
+    }
     if (act === 'nudge') {
       const targetId = el.dataset.id;
       const now = Date.now();
@@ -4586,6 +4926,28 @@
       }
       return;
     }
+    if (act === 'paymentWithdraw') {
+      const input = $('#paymentWithdraw');
+      const amount = Math.round(Number(input && input.value));
+      if (!Number.isFinite(amount) || amount <= 0) {
+        toast('请输入有效的取款金额。', 'error');
+        return;
+      }
+      const result = await sendAction('game.bankWithdraw', { amount });
+      if (result.ok) {
+        ui.forceModal = true;
+        renderModals();
+      }
+      return;
+    }
+    if (act === 'paymentTopUp') {
+      const result = await sendAction('game.bankTopUpPayment', {});
+      if (result.ok) {
+        ui.forceModal = true;
+        renderModals();
+      }
+      return;
+    }
     if (act === 'debtBankWithdraw') {
       const p = me();
       if (!p || p.deposit <= 0) return;
@@ -4621,16 +4983,6 @@
       return;
     }
     if (act === 'openTrade') {
-      const g = ui.state.game;
-      if (!isNormalPhase(g)) {
-        toast('请先处理完当前事项，再发起交易。', 'error');
-        return;
-      }
-      if (g.trade) {
-        ui.tab = 'trade';
-        renderSidebar();
-        return;
-      }
       const other = ui.state.players.find((p) => !p.bankrupt && p.id !== ui.meId);
       if (!other) {
         toast('暂无可交易对象。', 'error');
@@ -4678,15 +5030,15 @@
       return;
     }
     if (act === 'tradeAccept') {
-      await sendAction('game.tradeAccept');
+      await sendAction('game.tradeAccept', { id: el.dataset.id });
       return;
     }
     if (act === 'tradeReject') {
-      sendAction('game.tradeReject');
+      sendAction('game.tradeReject', { id: el.dataset.id });
       return;
     }
     if (act === 'tradeCancel') {
-      sendAction('game.tradeCancel');
+      sendAction('game.tradeCancel', { id: el.dataset.id });
       return;
     }
   }
@@ -4737,7 +5089,26 @@
       renderThemePanel();
     });
     document.addEventListener('input', (event) => {
+      if (event.target && event.target.matches && event.target.matches('[data-chat-input]')) {
+        ui.chatDraft = event.target.value;
+        return;
+      }
       if (event.target.closest('.modal-card') && $('#tradeReview')) updateTradeReview();
+    });
+    document.addEventListener('focusin', (event) => {
+      if (event.target && event.target.matches && event.target.matches('[data-chat-input]')) ui.chatFocused = true;
+    });
+    document.addEventListener('focusout', (event) => {
+      if (event.target && event.target.matches && event.target.matches('[data-chat-input]') && event.target.isConnected) {
+        ui.chatFocused = false;
+      }
+    });
+    document.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter' || event.shiftKey) return;
+      if (event.target && event.target.matches && event.target.matches('[data-chat-input]')) {
+        event.preventDefault();
+        sendChatText();
+      }
     });
     document.addEventListener('change', (event) => {
       if (event.target.closest('.modal-card') && $('#tradeReview')) {

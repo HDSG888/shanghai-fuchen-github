@@ -5131,6 +5131,347 @@ html[data-theme="pine"] { --capsule-refract: rgba(63, 131, 96, .58); }
   .is-loading::after { animation-duration: 1.4s; }
 }
 
+/* Auction peek: hide the live panel while keeping the lot visible on a softly dimmed table. */
+#game.auction-peek .topbar,
+#game.auction-peek .sidebar,
+#game.auction-peek .board-footnote,
+#game.auction-peek .focus-bar {
+  opacity: .58;
+  filter: brightness(.84);
+  transition: opacity .2s ease, filter .2s ease;
+}
+#game.auction-peek .board-center {
+  opacity: .76;
+  filter: brightness(.82);
+  transition: opacity .2s ease, filter .2s ease;
+}
+.auction-peek-bar {
+  position: fixed;
+  top: 68px;
+  left: 50%;
+  z-index: 91;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 8px 10px 8px 16px;
+  border: 1px solid color-mix(in srgb, var(--glass-edge) 72%, transparent);
+  border-radius: 999px;
+  color: var(--t-topbar-text);
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--glass-spec) 22%, transparent), transparent 54%),
+    color-mix(in srgb, var(--t-topbar-bg) 88%, #071814);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .14), 0 14px 32px rgba(0, 0, 0, .34);
+  backdrop-filter: blur(22px) saturate(170%);
+  animation: auctionPeekBarIn .26s var(--lg-ease) both;
+  white-space: nowrap;
+}
+.auction-peek-label { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; color: var(--t-topbar-muted); }
+.auction-peek-label i { font-style: normal; }
+.auction-peek-label b { color: var(--t-topbar-text); font-size: 12px; }
+@keyframes auctionPeekBarIn {
+  from { opacity: 0; transform: translate(-50%, -8px) scale(.97); }
+  to { opacity: 1; transform: translate(-50%, 0) scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .auction-peek-bar { animation: none; }
+}
+
+/* Payment window helpers and multi-trade details. */
+.settlement-preview {
+  margin-top: 12px;
+  padding: 9px 11px;
+  border: 1px solid rgba(154, 116, 52, .24);
+  border-radius: 10px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, .44), rgba(210, 176, 106, .1));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .52);
+}
+.settlement-preview-title {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 7px;
+  color: #56645a;
+  font-size: 9px;
+  font-weight: 700;
+}
+.settlement-preview-title em { color: #b1493b; font-style: normal; font-size: 8px; }
+.settlement-preview-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.settlement-preview-grid > div { min-width: 0; padding: 6px 7px; border: 1px solid rgba(25, 51, 46, .08); border-radius: 8px; background: rgba(255, 255, 255, .35); }
+.settlement-preview-grid span { display: block; margin-bottom: 2px; color: #8a7d65; font-size: 7.5px; }
+.settlement-preview-grid b { display: block; color: #35483e; font-size: 10px; font-variant-numeric: tabular-nums; }
+.settlement-preview-grid b.danger { color: #b1493b; }
+.payment-bank {
+  margin-top: 12px;
+  padding: 10px;
+  border: 1px solid rgba(25, 51, 46, .1);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, .28);
+}
+.payment-bank-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 7px; }
+.payment-bank-head b { color: #41564a; font-size: 10px; }
+.payment-bank-head span { color: #887b64; font-size: 8px; text-align: right; }
+.payment-bank-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.payment-bank-row input {
+  flex: 1 1 100px;
+  min-width: 90px;
+  height: 32px;
+  padding: 0 9px;
+  border: 1px solid rgba(25, 51, 46, .15);
+  border-radius: 8px;
+  color: #2f4238;
+  background: rgba(255, 255, 255, .6);
+  font: 700 10px var(--sans);
+}
+.payment-bank-row input:focus { outline: none; border-color: rgba(154, 116, 52, .6); box-shadow: 0 0 0 3px rgba(210, 176, 106, .13); }
+.payment-bank-row .btn { flex: none; }
+.payment-bank .trade-note { margin: 7px 0 0; line-height: 1.55; }
+.purchase-funding-preview { flex-basis: 100%; color: #81735b; font-size: 7.8px; line-height: 1.45; }
+.purchase-funding-preview b { color: #a44738; }
+.prop-check.locked { opacity: .46; cursor: not-allowed; }
+.trade-privacy { margin: -2px 0 7px; color: #a08e6e; font-size: 7px; font-weight: 800; letter-spacing: .07em; text-transform: uppercase; }
+.trade-offer.incoming { border-color: rgba(184, 134, 47, .56); background: linear-gradient(180deg, rgba(255, 255, 255, .3), rgba(210, 176, 106, .16)); }
+.trade-offer.outgoing { border-color: rgba(60, 140, 180, .22); }
+.trade-offer.watching { opacity: .82; }
+
+/* Player row hierarchy: status/debt chips live under the location line. */
+.player-row.has-nudge { grid-template-columns: 30px minmax(0, 1fr) auto 24px; }
+.player-tag-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px 5px;
+  margin-top: 3px;
+  min-height: 0;
+  font-size: 7.7px;
+  line-height: 1.25;
+  color: #8b7d66;
+}
+.player-tag-line .player-you { font-size: 6.8px; }
+.player-props { color: #8b7d66; font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+.player-nudge {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  justify-content: center;
+  border-color: rgba(154, 116, 52, .28);
+  background: rgba(255, 255, 255, .34);
+  color: #8c6a2f;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .45);
+}
+.player-nudge .nudge-cool { display: none; }
+.player-nudge:hover:not(:disabled) {
+  color: #6f4f19;
+  border-color: rgba(154, 116, 52, .5);
+  background: rgba(231, 200, 119, .26);
+}
+.player-nudge.cooling .nudge-bell { animation: none; }
+.player-row.current .player-name::before {
+  content: "";
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  margin-right: 4px;
+  border-radius: 50%;
+  background: #c19142;
+  box-shadow: 0 0 0 2px rgba(193, 145, 66, .16);
+  vertical-align: 1px;
+}
+
+/* Real-time room chat: fifth game tab and lobby chat modal. */
+.tab-body.chat-mode { padding: 0; overflow: hidden; }
+.tab-body.chat-mode .chat-tab { height: 100%; }
+.chat-tab { display: flex; flex-direction: column; min-height: 0; }
+.modal-body .chat-tab { height: min(48vh, 360px); }
+.chat-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 11px 12px 8px;
+  scrollbar-width: thin;
+}
+.chat-empty { padding: 22px 8px; text-align: center; font-size: 10px; }
+.chat-msg { display: flex; align-items: flex-start; gap: 7px; max-width: 92%; }
+.chat-msg.mine { align-self: flex-end; flex-direction: row-reverse; }
+.chat-avatar {
+  flex: none;
+  width: 23px;
+  height: 23px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--player-color, #7b8c82);
+  color: #fff;
+  font-size: 12px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .35), 0 3px 8px rgba(0, 0, 0, .14);
+}
+.chat-bubble {
+  min-width: 0;
+  padding: 6px 9px 7px;
+  border: 1px solid rgba(25, 51, 46, .1);
+  border-radius: 4px 12px 12px 12px;
+  background: rgba(255, 255, 255, .48);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .46);
+}
+.chat-msg.mine .chat-bubble {
+  border-radius: 12px 4px 12px 12px;
+  border-color: rgba(154, 116, 52, .2);
+  background: rgba(210, 176, 106, .22);
+}
+.chat-meta { display: flex; align-items: baseline; gap: 6px; margin-bottom: 2px; }
+.chat-meta b { color: #4d5b52; font-size: 9px; }
+.chat-meta time { color: #a0927a; font-size: 7.5px; font-variant-numeric: tabular-nums; }
+.chat-bubble p { margin: 0; color: #36463e; font-size: 10px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.chat-composer {
+  flex: none;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  padding: 8px 11px 10px;
+  border-top: 1px solid rgba(25, 51, 46, .1);
+  background: rgba(255, 255, 255, .18);
+}
+.chat-composer input {
+  flex: 1;
+  min-width: 0;
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid rgba(25, 51, 46, .14);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .62);
+  color: #263b33;
+  font: 600 10px var(--sans);
+  outline: none;
+}
+.chat-composer input:focus { border-color: rgba(154, 116, 52, .6); box-shadow: 0 0 0 3px rgba(210, 176, 106, .13); }
+.chat-composer .btn { flex: none; min-height: 32px; border-radius: 999px; }
+
+/* Lobby polish requested from the table screenshot. */
+.board-size-grid[data-slider] {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+}
+.board-size-grid[data-slider] .capsule-thumb {
+  border-radius: 12px;
+}
+.board-size-grid[data-slider] .board-size-card {
+  position: relative;
+  z-index: 1;
+  background: rgba(255, 255, 255, .2);
+}
+.board-size-grid[data-slider] .board-size-card.active {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+.lobby-card .btn,
+.lobby-card .bank-suggest,
+.lobby-card .lobby-advanced-toggle,
+.lobby-card .board-size-card,
+.lobby-card .lobby-icon,
+.lobby-card .seg button {
+  transition:
+    transform .26s cubic-bezier(.3, 1.5, .5, 1),
+    box-shadow .24s var(--lg-ease),
+    background .22s var(--lg-ease),
+    border-color .22s var(--lg-ease),
+    filter .22s var(--lg-ease);
+}
+.lobby-card .btn:active:not(:disabled),
+.lobby-card .bank-suggest:active,
+.lobby-card .lobby-advanced-toggle:active,
+.lobby-card .board-size-card:active:not(:disabled),
+.lobby-card .lobby-icon:active:not(:disabled),
+.lobby-card .seg button:active:not(:disabled) {
+  transform: scale(.95);
+}
+.lobby-card .btn:hover:not(:disabled),
+.lobby-card .board-size-card:hover:not(:disabled),
+.lobby-card .bank-suggest:hover {
+  transform: translateY(-1px);
+}
+
+/* Left-side lobby controls now use the same glass-pill language as the table actions. */
+.copy-row .btn {
+  min-height: 36px;
+  padding: 0 15px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--glass-edge) 58%, transparent);
+  color: #f6eedb;
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--glass-spec) 26%, transparent), transparent 52%),
+    color-mix(in srgb, var(--glass-refract) 62%, rgba(4, 18, 16, .5));
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--glass-spec) 72%, transparent),
+    inset 0 -1px 0 rgba(0, 0, 0, .18),
+    0 8px 18px rgba(0, 0, 0, .22);
+  backdrop-filter: blur(16px) saturate(165%);
+  -webkit-backdrop-filter: blur(16px) saturate(165%);
+  font-size: 11px;
+  font-weight: 700;
+  transition: transform .26s cubic-bezier(.3, 1.5, .5, 1), filter .22s, box-shadow .22s, background .22s;
+}
+.copy-row .btn-primary {
+  color: #241c0e;
+  border-color: rgba(255, 243, 208, .66);
+  background:
+    radial-gradient(110% 90% at 25% 0%, rgba(255, 255, 255, .62), transparent 55%),
+    linear-gradient(150deg, #f8e6b7, #d6ae64 56%, #ad8136);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, .82),
+    inset 0 -3px 7px rgba(96, 62, 18, .18),
+    0 10px 24px rgba(120, 80, 25, .34);
+}
+.copy-row .btn:hover:not(:disabled) {
+  transform: translateY(-2px) scale(1.015);
+  filter: brightness(1.07);
+}
+.copy-row .btn:active:not(:disabled) {
+  transform: scale(.96);
+}
+.copy-row .btn-ghost:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--glass-edge) 90%, transparent);
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--glass-spec) 34%, transparent), transparent 52%),
+    color-mix(in srgb, var(--glass-refract) 74%, rgba(4, 18, 16, .56));
+}
+
+.lobby-icon {
+  border-radius: 14px;
+  border: 1px solid color-mix(in srgb, var(--glass-edge) 44%, transparent);
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--glass-spec) 18%, transparent), transparent 54%),
+    rgba(4, 18, 16, .24);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .1), 0 6px 14px rgba(0, 0, 0, .14);
+  color: #f1e5ce;
+}
+.lobby-icon:hover:not(:disabled) {
+  transform: translateY(-2px);
+  border-color: rgba(231, 200, 119, .5);
+  background: rgba(255, 255, 255, .12);
+}
+.lobby-icon.active {
+  border-color: rgba(244, 212, 135, .86);
+  background:
+    radial-gradient(110% 90% at 30% 0%, rgba(255, 255, 255, .34), transparent 58%),
+    linear-gradient(145deg, rgba(231, 200, 119, .3), rgba(100, 72, 34, .22));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .36), 0 0 0 2px rgba(231, 200, 119, .1), 0 8px 18px rgba(0, 0, 0, .2);
+  color: #fff2ce;
+}
+.lobby-icon em { color: rgba(243, 234, 214, .58); }
+.lobby-icon.active em { color: #f7e6b8; }
+
+/* Readability fix for the advanced-settings summary in every theme. */
+.lobby-advanced-label small { color: #4d5c52; font-weight: 600; opacity: .95; }
+.lobby-advanced-label small i { opacity: .55; }
+.lobby-card .setting-range { color: #80745f; }
+.lobby-card .setting-hint { color: #877a64; }
+
 /* Rule manual: directory on the left, one readable section at a time. */
 .help-layout {
   display: grid;
