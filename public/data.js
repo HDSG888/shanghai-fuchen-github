@@ -268,6 +268,7 @@
   const AUCTION_MIN = 100;
   const AUCTION_STEP = 100;
   const UTILITY_INCOME = 300;
+  const FREE_PARKING_BASE = 500;
   const BANK_RESERVE = 250000;
   const BANK_MAX_LOAN = 100000;
   const BANK_MIN_LOAN = 500;
@@ -283,7 +284,7 @@
     { id: 'c07', deck: 'chance', title: '税务稽查', text: '账目被抽查，补缴税款 ¥2000，税款进入免费停车场奖池。', effect: { type: 'pay', amount: 2000, pot: true } },
     { id: 'c08', deck: 'chance', title: '商会红包', text: '商会向所有玩家派发红包，每人获得 ¥600。', effect: { type: 'allGain', amount: 600 } },
     { id: 'c09', deck: 'chance', title: '走错路口', text: '导航失灵，后退 3 格。', effect: { type: 'moveBack', steps: 3 } },
-    { id: 'c10', deck: 'chance', title: '顺风车', text: '搭上顺风车，直达免费停车场。', effect: { type: 'moveTo', targetType: 'free', collectGo: false } },
+    { id: 'c10', deck: 'chance', title: '顺风车', text: '搭上顺风车，直达免费停车场；下一回合不能投骰。', effect: { type: 'moveTo', targetType: 'free', collectGo: false } },
     { id: 'c11', deck: 'chance', title: '银行系统故障', text: '账户多出一笔钱，获得 ¥1500。', effect: { type: 'gain', amount: 1500 } },
     { id: 'c12', deck: 'chance', title: '慈善晚宴', text: '出席慈善晚宴并捐款 ¥2000。', effect: { type: 'pay', amount: 2000 } },
     { id: 'c13', deck: 'chance', title: '高铁贵宾', text: '前进到最近的车站；若已有主人，支付双倍租金。', effect: { type: 'nearest', kind: 'station', doubleRent: true } },
@@ -320,12 +321,12 @@
     { id: 'f13', deck: 'fate', title: '创业补贴', text: '申请到创业扶持资金 ¥3000。', effect: { type: 'gain', amount: 3000 } },
     { id: 'f14', deck: 'fate', title: '电梯维修', text: '办公楼电梯大修，支付 ¥800。', effect: { type: 'pay', amount: 800 } },
     { id: 'f15', deck: 'fate', title: '生日礼物', text: '朋友们凑钱送了你一份大礼，获得 ¥1800。', effect: { type: 'gain', amount: 1800 } },
-    { id: 'f16', deck: 'fate', title: '城市搬迁', text: '市政规划调整，搬到免费停车场。', effect: { type: 'moveTo', targetType: 'free', collectGo: false } },
+    { id: 'f16', deck: 'fate', title: '城市搬迁', text: '市政规划调整，搬到免费停车场；下一回合不能投骰。', effect: { type: 'moveTo', targetType: 'free', collectGo: false } },
     { id: 'f17', deck: 'fate', title: '意外奖金', text: '你被评为社区优秀商户，获得奖金 ¥1600。', effect: { type: 'gain', amount: 1600 } },
     { id: 'f18', deck: 'fate', title: '亲情赞助', text: '家人支持你的事业，赞助 ¥2200。', effect: { type: 'gain', amount: 2200 } },
     { id: 'f19', deck: 'fate', title: '水管爆裂', text: '名下物业水管爆裂，每级建筑支付 ¥250 维修费。', effect: { type: 'repair', perLevel: 250 } },
     { id: 'f20', deck: 'fate', title: '行业协会分红', text: '行业协会发放分红，所有玩家各获得 ¥400。', effect: { type: 'allGain', amount: 400 } },
-    { id: 'f21', deck: 'fate', title: '旧友邀约', text: '老友约你去免费停车场叙旧。', effect: { type: 'moveTo', targetType: 'free', collectGo: false } },
+    { id: 'f21', deck: 'fate', title: '旧友邀约', text: '老友约你去免费停车场叙旧；下一回合不能投骰。', effect: { type: 'moveTo', targetType: 'free', collectGo: false } },
     { id: 'f22', deck: 'fate', title: '海外汇款', text: '海外客户汇来一笔货款，获得 ¥3200。', effect: { type: 'gain', amount: 3200 } },
     { id: 'f23', deck: 'fate', title: '法律诉讼', text: '一场商业纠纷败诉，支付律师费 ¥2200。', effect: { type: 'pay', amount: 2200 } },
     { id: 'f24', deck: 'fate', title: '拆迁补偿', text: '老宅被纳入拆迁范围，获得补偿款 ¥4500。', effect: { type: 'gain', amount: 4500 } },
@@ -376,6 +377,7 @@
     AUCTION_MIN,
     AUCTION_STEP,
     UTILITY_INCOME,
+    FREE_PARKING_BASE,
     BANK_RESERVE,
     BANK_RESERVE_MIN: 50000,
     BANK_RESERVE_MAX: 2000000,

@@ -17,6 +17,7 @@ const {
   AUCTION_MIN,
   AUCTION_STEP,
   UTILITY_INCOME,
+  FREE_PARKING_BASE,
   BANK_RESERVE_MIN,
   BANK_RESERVE_MAX,
   BANK_RESERVE_STEP,
@@ -166,7 +167,7 @@ function createGame(options, rng) {
     phase: 'awaitRoll',
     round: 1,
     turnCount: 0,
-    freeParkingPot: 0,
+    freeParkingPot: FREE_PARKING_BASE,
     bank: { reserve: settings.bankReserve },
     turn: {
       playerId: players[0].id,
@@ -220,13 +221,17 @@ function addLog(game, type, text, meta) {
   if (game.logContext) cats.add(game.logContext);
   if (type) cats.add(type);
   game.logSeq += 1;
-  game.log.push({
+  const entry = {
     id: game.logSeq,
     ts: Date.now(),
     type: type || 'info',
     text,
     cats: Array.from(cats)
-  });
+  };
+  if (meta && Number.isInteger(meta.tileIndex)) entry.tileIndex = meta.tileIndex;
+  if (meta && meta.playerId) entry.playerId = meta.playerId;
+  if (meta && meta.fx) entry.fx = meta.fx;
+  game.log.push(entry);
   if (game.log.length > 180) game.log.splice(0, game.log.length - 180);
 }
 
@@ -649,13 +654,10 @@ function resolveLanding(game, player, options) {
 
   if (tile.type === 'free') {
     player.skipNextRoll = true;
-    if (game.freeParkingPot > 0) {
-      const pot = game.freeParkingPot;
-      game.freeParkingPot = 0;
-      grantMoney(game, player, pot, '免费停车奖池');
-    } else {
-      addLog(game, 'info', `${player.name} 在免费停车场休息，奖池暂时为空。`);
-    }
+    const pot = Math.max(FREE_PARKING_BASE, game.freeParkingPot);
+    game.freeParkingPot = FREE_PARKING_BASE;
+    grantMoney(game, player, pot, '免费停车奖池');
+    addLog(game, 'pot', `${player.name} 领取免费停车奖池 ${formatMoney(pot)}，底池重置为 ${formatMoney(FREE_PARKING_BASE)}。`);
     return;
   }
 
@@ -1069,7 +1071,11 @@ function buyPropertyAction(game, playerId, payload) {
   const fundingNote = plan.depositUse > 0 || plan.loanAmount > 0
     ? `（存款 ${formatMoney(plan.depositUse)}，借款 ${formatMoney(plan.loanAmount)}）`
     : '';
-  addLog(game, 'buy', `${player.name} 以 ${formatMoney(tile.price)} 买下「${tile.name}」${fundingNote}。`);
+  addLog(game, 'buy', `${player.name} 以 ${formatMoney(tile.price)} 买下「${tile.name}」${fundingNote}。`, {
+    tileIndex: tile.i,
+    playerId: player.id,
+    fx: 'buy'
+  });
   finishAction(game);
   checkActive(game);
 }
@@ -1201,7 +1207,11 @@ function finishAuction(game, winnerId) {
   game.properties[tile.i] = { ownerId: winner.id, level: 0, mortgaged: false, bankOwned: false };
   winner.stats.bought += 1;
   winner.stats.auctionsWon = (winner.stats.auctionsWon || 0) + 1;
-  addLog(game, 'auction', `${winner.name} 以 ${formatMoney(price)} 竞得「${tile.name}」。`);
+  addLog(game, 'auction', `${winner.name} 以 ${formatMoney(price)} 竞得「${tile.name}」。`, {
+    tileIndex: tile.i,
+    playerId: winner.id,
+    fx: 'buy'
+  });
   finishAction(game);
   checkActive(game);
 }
@@ -1513,7 +1523,11 @@ function buildAction(game, playerId, index) {
   prop.level += 1;
   player.stats.built += 1;
   if (landingMode) game.turn.manualBuildUsed = true;
-  addLog(game, 'build', `${player.name} 在「${tile.name}」建造${LEVEL_NAMES[prop.level]}，花费 ${formatMoney(check.cost)}。`);
+  addLog(game, 'build', `${player.name} 在「${tile.name}」建造${LEVEL_NAMES[prop.level]}，花费 ${formatMoney(check.cost)}。`, {
+    tileIndex: tile.i,
+    playerId: player.id,
+    fx: 'build'
+  });
 }
 
 function upgradeAction(game, playerId, payload) {
@@ -1539,7 +1553,11 @@ function upgradeAction(game, playerId, payload) {
     game.turn.manualBuildUsed = true;
   }
   game.pending = null;
-  addLog(game, 'build', `${player.name} 在「${tile.name}」加盖${levels}级至${LEVEL_NAMES[prop.level]}，花费 ${formatMoney(total)}，当前租金 ${formatMoney(calcRent(game, tile, player, {}))}。`);
+  addLog(game, 'build', `${player.name} 在「${tile.name}」加盖${levels}级至${LEVEL_NAMES[prop.level]}，花费 ${formatMoney(total)}，当前租金 ${formatMoney(calcRent(game, tile, player, {}))}。`, {
+    tileIndex: tile.i,
+    playerId: player.id,
+    fx: 'build'
+  });
   finishAction(game);
   checkActive(game);
 }
@@ -1694,6 +1712,24 @@ function bankReliefAction(game, playerId, payload) {
   player.stats.reliefTaken = (player.stats.reliefTaken || 0) + amount;
   player.stats.peakDebt = Math.max(player.stats.peakDebt || 0, player.loan + player.relief + (player.arrears || 0));
   addLog(game, 'bank', `${player.name} 获得 2% 救济贷 ${formatMoney(amount)}，当前救济贷 ${formatMoney(player.relief)}。`);
+}
+
+function bankPayArrearsAction(game, playerId) {
+  const player = requireBankAccess(game, playerId);
+  const due = Math.max(0, Math.round(player.arrears || 0));
+  if (due <= 0) fail('当前没有欠息需要偿还。', 'NO_ARREARS');
+  const fromCash = Math.min(player.cash, due);
+  const fromDeposit = due - fromCash;
+  if (fromDeposit > (player.deposit || 0)) fail('现金与存款不足，无法还清欠息。', 'NO_MONEY');
+  player.cash -= fromCash;
+  player.deposit -= fromDeposit;
+  player.arrears = 0;
+  player.arrearsBase = 0;
+  addLog(
+    game,
+    'bank',
+    `${player.name} 一键还清欠息 ${formatMoney(due)}（现金 ${formatMoney(fromCash)}、存款 ${formatMoney(fromDeposit)}）。`
+  );
 }
 
 function bankRepayAction(game, playerId, payload) {
@@ -1941,6 +1977,8 @@ function perform(game, playerId, action, payload, rng) {
       return bankReliefAction(game, playerId, data);
     case 'bankRepay':
       return bankRepayAction(game, playerId, data);
+    case 'bankPayArrears':
+      return bankPayArrearsAction(game, playerId);
     case 'tradePropose':
       return proposeTradeAction(game, playerId, data);
     case 'tradeAccept':

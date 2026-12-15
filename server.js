@@ -118,6 +118,7 @@ function createRoom(hostName, client) {
     settings: { ...Engine.DEFAULT_SETTINGS },
     players: [host],
     game: null,
+    nudgeAt: new Map(),
     createdAt: Date.now(),
     updatedAt: Date.now(),
     clients: new Set(),
@@ -377,6 +378,33 @@ function requireHost(room, player) {
   if (room.hostId !== player.id) throw new HttpError(403, '只有房主可以执行该操作。', 'NOT_HOST');
 }
 
+function handleNudge(room, player, payload) {
+  if (!room.game || room.game.phase === 'ended') {
+    throw new HttpError(400, '牌局当前不能催促。', 'NUDGE_UNAVAILABLE');
+  }
+  const targetId = String(payload && payload.targetId || '');
+  if (!targetId || targetId === player.id) {
+    throw new HttpError(400, '请选择其他玩家。', 'NUDGE_TARGET');
+  }
+  const target = room.players.find((p) => p.id === targetId);
+  if (!target) throw new HttpError(404, '找不到要催促的玩家。', 'NUDGE_TARGET');
+  if (!room.game.players.some((p) => p.id === targetId && !p.bankrupt)) {
+    throw new HttpError(400, '该玩家已经出局。', 'NUDGE_TARGET');
+  }
+  if (!target.online) throw new HttpError(400, '对方当前不在线。', 'NUDGE_OFFLINE');
+  const now = Date.now();
+  const last = room.nudgeAt.get(player.id) || 0;
+  if (now - last < 5000) {
+    throw new HttpError(429, '每 5 秒只能催促一次。', 'NUDGE_COOLDOWN');
+  }
+  room.nudgeAt.set(player.id, now);
+  const event = { fromId: player.id, fromName: player.name, targetId, at: now };
+  Array.from(room.clients || []).forEach((client) => {
+    if (client.playerId === targetId) sendEvent(client.res, 'nudge', event);
+  });
+  return event;
+}
+
 function syncRoomPhase(room) {
   if (room.game && room.game.phase === 'ended') {
     if (room.phase !== 'ended') room.phase = 'ended';
@@ -540,6 +568,14 @@ async function handleAction(req, res) {
     requireHost(room, player);
     closeRoom(room, `房主 ${player.name} 关闭了房间。`);
     json(res, 200, { ok: true, closed: true });
+    return;
+  }
+
+  if (action === 'nudge') {
+    handleNudge(room, player, payload);
+    const state = buildPublicState(room);
+    room.updatedAt = Date.now();
+    json(res, 200, { ok: true, state, playerId: player.id });
     return;
   }
 

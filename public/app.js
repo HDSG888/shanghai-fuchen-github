@@ -15,6 +15,7 @@
   const AUCTION_MIN = D.AUCTION_MIN;
   const AUCTION_STEP = D.AUCTION_STEP;
   const UTILITY_INCOME = D.UTILITY_INCOME;
+  const FREE_PARKING_BASE = D.FREE_PARKING_BASE;
   const BANK_MIN_LOAN = D.BANK_MIN_LOAN;
   const BANK_STEP = D.BANK_STEP;
   const BANK_RESERVE_MIN = D.BANK_RESERVE_MIN;
@@ -54,7 +55,10 @@
     connected: false,
     hadConnection: false,
     busy: false,
+    clickOrigin: null,
+    busyButton: null,
     tab: 'log',
+    helpSection: null,
     manualModal: null,
     modalSig: '',
     rolling: false,
@@ -75,6 +79,9 @@
     lastLogId: 0,
     theme: 'daylight',
     themeOpen: false,
+    lobbyAdvanced: false,
+    activeScreen: null,
+    nudgeUntil: 0,
     highContrast: false,
     clockOffset: 0,
     logFilter: [],
@@ -416,6 +423,14 @@
     landing.hidden = name !== 'landing';
     lobby.hidden = name !== 'lobby';
     game.hidden = name !== 'game';
+    if (ui.activeScreen !== name) {
+      const active = name === 'landing' ? landing : name === 'lobby' ? lobby : game;
+      active.classList.remove('screen-enter');
+      void active.offsetWidth;
+      active.classList.add('screen-enter');
+      setTimeout(() => active.classList.remove('screen-enter'), 620);
+      ui.activeScreen = name;
+    }
   }
 
   /* ------------------------------------------------------------------ */
@@ -543,6 +558,11 @@
     } else if (name === 'win') {
       [523, 659, 784, 1047, 1319].forEach((f, i) => tone(f, 0.3, 'triangle', 0.026, i * 0.12));
       noise(0.5, 0.012, 0.1, 'highpass', 2500);
+    } else if (name === 'nudge') {
+      tone(880, 0.1, 'sine', 0.03);
+      tone(1320, 0.12, 'sine', 0.022, 0.11);
+      tone(880, 0.1, 'sine', 0.03, 0.25);
+      tone(1320, 0.16, 'sine', 0.022, 0.36);
     } else if (name === 'error') {
       tone(190, 0.16, 'sawtooth', 0.022);
       tone(135, 0.2, 'sawtooth', 0.02, 0.11);
@@ -609,6 +629,14 @@
       try {
         const state = JSON.parse(event.data);
         applyState(state, 'stream');
+      } catch (err) {
+        /* ignore malformed */
+      }
+    });
+    eventSource.addEventListener('nudge', (event) => {
+      try {
+        const data = JSON.parse(event.data);
+        if (data && data.targetId === ui.meId) sfx('nudge');
       } catch (err) {
         /* ignore malformed */
       }
@@ -770,6 +798,13 @@
     ui.hiddenTokens.clear();
     renderBoardArea();
     showArrivalRing(move.to);
+    const landedTile = $(`#board .tile[data-index="${move.to}"]`);
+    if (landedTile) {
+      landedTile.classList.remove('fx-land');
+      void landedTile.offsetWidth;
+      landedTile.classList.add('fx-land');
+      setTimeout(() => landedTile.classList.remove('fx-land'), 820);
+    }
     ui.motionTimer = setTimeout(() => {
       ui.motionLock = false;
       ui.motionActive = false;
@@ -806,6 +841,33 @@
       outer.remove();
       inner.remove();
     }, 900);
+  }
+
+  function playTileFx(entries) {
+    if (!entries || !entries.length) return;
+    requestAnimationFrame(() => {
+      const board = $('#board');
+      if (!board) return;
+      entries.forEach((entry) => {
+        const tileEl = board.querySelector(`.tile[data-index="${entry.tileIndex}"]`);
+        if (!tileEl) return;
+        const cls = entry.fx === 'build' ? 'fx-build' : entry.fx === 'buy' ? 'fx-buy' : '';
+        if (!cls) return;
+        tileEl.classList.remove(cls);
+        void tileEl.offsetWidth;
+        tileEl.classList.add(cls);
+        setTimeout(() => tileEl.classList.remove(cls), 980);
+      });
+    });
+  }
+
+  function triggerTurnSwitch() {
+    const game = $('#game');
+    if (!game) return;
+    game.classList.remove('turn-switch');
+    void game.offsetWidth;
+    game.classList.add('turn-switch');
+    setTimeout(() => game.classList.remove('turn-switch'), 900);
   }
 
   function runMovement(move) {
@@ -912,6 +974,16 @@
     }
     const sameRoom = Boolean(prev && next && prev.code === next.code);
     const plannedMotion = ui.lastPositions && sameRoom ? planMovement(prev, next) : null;
+    const fxLogs = [];
+    let turnChanged = Boolean(next.game && next.phase === 'playing' && (!prev || !prev.game));
+    if (prev && prev.game && next.game && prev.code === next.code) {
+      const prevLogs = prev.game.log || [];
+      const prevLastId = prevLogs.length ? prevLogs[prevLogs.length - 1].id : 0;
+      (next.game.log || []).forEach((entry) => {
+        if (entry.id > prevLastId && entry.fx && Number.isInteger(entry.tileIndex)) fxLogs.push(entry);
+      });
+      turnChanged = Boolean(prev.game.turn && next.game.turn && prev.game.turn.playerId !== next.game.turn.playerId);
+    }
     if (!sameRoom) ui.lastPositions = null;
     ui.state = next;
     ui.lastPositions = snapshotPositions(next);
@@ -990,6 +1062,8 @@
     }
     playStateSounds(prev, next);
     render();
+    playTileFx(fxLogs);
+    if (turnChanged) triggerTurnSwitch();
     if (plannedMotion) {
       clearTimeout(ui.motionTimer);
       ui.motionTimer = setTimeout(() => {
@@ -1003,10 +1077,28 @@
     }
   }
 
+  function busyButtonStart() {
+    const origin = ui.clickOrigin;
+    if (!origin || !origin.el || Date.now() - origin.at > 1200) return;
+    if (!origin.el.isConnected) return;
+    ui.busyButton = origin.el;
+    origin.el.classList.add('is-loading');
+    origin.el.setAttribute('aria-busy', 'true');
+  }
+
+  function busyButtonStop() {
+    if (ui.busyButton) {
+      ui.busyButton.classList.remove('is-loading');
+      ui.busyButton.removeAttribute('aria-busy');
+      ui.busyButton = null;
+    }
+  }
+
   async function sendAction(action, payload) {
     if (!ui.session) return { ok: false };
     if (ui.busy) return { ok: false };
     ui.busy = true;
+    busyButtonStart();
     try {
       const data = await api('/api/action', {
         code: ui.session.code,
@@ -1031,6 +1123,8 @@
       sfx('error');
       toast(err.message || '操作失败。', 'error');
       return { ok: false, error: err };
+    } finally {
+      busyButtonStop();
     }
   }
 
@@ -1286,6 +1380,7 @@
   }
 
   function updateTurnCountdown() {
+    updateNudgeButtons();
     const el = $('#turnCountdown');
     if (!el) return;
     const s = ui.state;
@@ -1298,7 +1393,10 @@
     const startedAt = Number(g.turn.startedAt) || 0;
     const left = Math.max(0, Math.ceil((startedAt + seconds * 1000 - (Date.now() + ui.clockOffset)) / 1000));
     el.hidden = false;
-    el.textContent = `${left}s`;
+    const text = el.querySelector('.turn-countdown-text');
+    if (text) text.textContent = `${left}s`;
+    else el.textContent = `${left}s`;
+    el.style.setProperty('--p', String(seconds > 0 ? Math.min(1, left / seconds) : 0));
     el.classList.toggle('danger', left <= 5);
     el.title = left <= 5 ? '回合即将超时' : '本回合剩余时间';
   }
@@ -1332,6 +1430,34 @@
     return `<div class="room-chip"><span>房间</span><strong>${esc(ui.state.code)}</strong><button type="button" data-act="copyInvite">复制邀请</button></div>`;
   }
 
+  function nudgeTarget(game) {
+    if (!game || game.phase === 'ended') return null;
+    if (game.phase === 'auction' && game.auction) return playerById(game.auction.turnId);
+    return playerById(game.turn.playerId);
+  }
+
+  function nudgeButtonHTML() {
+    const s = ui.state;
+    const g = s && s.game;
+    if (!g) return '';
+    const target = nudgeTarget(g);
+    if (!target || target.id === ui.meId || !target.online) return '';
+    const remain = Math.max(0, Math.ceil((ui.nudgeUntil - Date.now()) / 1000));
+    return `<button class="nudge-btn${remain ? ' cooling' : ''}" type="button" data-act="nudge" data-id="${esc(target.id)}" ${remain ? 'disabled' : ''} title="催促 ${esc(target.name)}" aria-label="催促 ${esc(target.name)}">
+      <span class="nudge-bell">🔔</span><span class="nudge-label">催一下</span><b class="nudge-cool">${remain ? `${remain}s` : ''}</b>
+    </button>`;
+  }
+
+  function updateNudgeButtons() {
+    const remain = Math.max(0, Math.ceil((ui.nudgeUntil - Date.now()) / 1000));
+    $$('.nudge-btn').forEach((button) => {
+      button.disabled = remain > 0;
+      button.classList.toggle('cooling', remain > 0);
+      const cool = button.querySelector('.nudge-cool');
+      if (cool) cool.textContent = remain ? `${remain}s` : '';
+    });
+  }
+
   function languageChip() {
     const i18n = window.DSH_I18N;
     const label = i18n ? i18n.label() : '中文';
@@ -1350,9 +1476,15 @@
       <div class="topbar-right">
         <button class="icon-btn theme-trigger" type="button" data-act="theme" title="切换界面主题" aria-label="切换界面主题"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"></circle><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor" stroke="none"></path></svg></button>
         ${languageChip()}
+        <button class="icon-btn help-btn" type="button" data-act="help" title="游戏规则" aria-label="游戏规则"><b>?</b></button>
         ${connPill()}
-        ${s.hostId === ui.meId ? '<button class="btn btn-ghost btn-sm close-room-btn" type="button" data-act="closeRoom">关闭房间</button>' : ''}
-        <button class="btn btn-ghost btn-sm" type="button" data-act="leave">离开</button>
+        <details class="topbar-more">
+          <summary class="icon-btn" title="更多" aria-label="更多">⋯</summary>
+          <div class="more-menu">
+            ${s.hostId === ui.meId ? '<button class="more-item danger" type="button" data-act="closeRoom">关闭房间</button>' : ''}
+            <button class="more-item" type="button" data-act="leave">离开</button>
+          </div>
+        </details>
       </div>`;
   }
 
@@ -1366,7 +1498,7 @@
       const p = players.find((item) => item.seat === seat);
       if (p) {
         seatCards.push(`
-          <div class="seat-card filled ${p.id === s.hostId ? 'host' : ''} ${p.online ? '' : 'offline'}">
+          <div class="seat-card filled ${p.id === s.hostId ? 'host' : ''} ${p.online ? '' : 'offline'} ${p.ready ? 'ready' : ''}">
             <span class="seat-avatar" style="--seat:${esc(p.color)}">${esc(p.emoji)}</span>
             <div class="seat-info">
               <span class="seat-name">${esc(p.name)}${p.id === ui.meId ? '（你）' : ''}${deviceBadge(p)}</span>
@@ -1443,7 +1575,7 @@
           <p class="setting-hint">按 ${activePreset.cityCount} 处城市地产建议；修改棋盘尺寸会自动带入建议值，也可自行调整。${activePreset.name}最多 ${activePreset.maxPlayers} 人，建议 ${activePreset.recommended}。</p>`
         : `<div class="lobby-static">${money(bankValue)}</div>`}
       </div>`;
-    const hostSettings = isHost
+    const basicSettings = isHost
       ? `
         <div class="settings-row">
           <label>棋盘尺寸 <span class="setting-range">城市与机会/命运数量随尺寸变化</span></label>
@@ -1459,6 +1591,15 @@
           <p class="setting-hint">落地建造：踩中自己的可升级地产可升 1–2 级；本回合没踩中时，回合末可手动升任意一处 1 级；不要求同组均衡。</p>
         </div>
         ${bankRow}
+      `
+      : `
+        <div class="settings-row"><label>棋盘尺寸</label><div class="lobby-static">${activePreset.name} · ${activePreset.tiles} 格 · ${activePreset.cityCount} 城 · 机会 ${activePreset.chanceCount} / 命运 ${activePreset.fateCount} · 最多 ${activePreset.maxPlayers} 人（建议 ${activePreset.recommended}）</div></div>
+        <div class="settings-row"><label>初始资金</label><div class="lobby-static">${money(settings.startingCash)}</div></div>
+        <div class="settings-row"><label>建造规则</label><div class="lobby-static">${settings.buildRule === 'balanced' ? '均衡建造' : '落地建造（推荐）'}</div></div>
+        ${bankRow}
+      `;
+    const advancedSettings = isHost
+      ? `
         <div class="settings-row">
           <label>每回合限时</label>
           ${settingOptions('turnSeconds', [0, 45, 60, 90], settings.turnSeconds, ['不限时', '45 秒', '60 秒', '90 秒'], false)}
@@ -1479,14 +1620,20 @@
         </div>` : ''}
       `
       : `
-        <div class="settings-row"><label>棋盘尺寸</label><div class="lobby-static">${activePreset.name} · ${activePreset.tiles} 格 · ${activePreset.cityCount} 城 · 机会 ${activePreset.chanceCount} / 命运 ${activePreset.fateCount} · 最多 ${activePreset.maxPlayers} 人（建议 ${activePreset.recommended}）</div></div>
-        <div class="settings-row"><label>初始资金</label><div class="lobby-static">${money(settings.startingCash)}</div></div>
-        <div class="settings-row"><label>建造规则</label><div class="lobby-static">${settings.buildRule === 'balanced' ? '均衡建造' : '落地建造（推荐）'}</div></div>
         <div class="settings-row"><label>每回合限时</label><div class="lobby-static">${settings.turnSeconds ? `${settings.turnSeconds} 秒` : '不限时'}</div></div>
         <div class="settings-row"><label>入狱停留回合</label><div class="lobby-static">${settings.jailRounds || 1} 回合</div></div>
-        ${bankRow}
         <div class="settings-row"><label>胜利条件</label><div class="lobby-static">${settings.winMode === 'rounds' ? `限定 ${settings.roundLimit} 轮，资产最高者胜` : '最后未破产者获胜'}</div></div>
       `;
+    const settingsPanel = `
+      <div class="settings-basic">${basicSettings}</div>
+      <div class="lobby-advanced-head">
+        <button class="lobby-advanced-toggle" type="button" data-act="lobbyAdvanced" aria-expanded="${ui.lobbyAdvanced ? 'true' : 'false'}" aria-controls="lobbyAdvancedRows">
+          <span class="lobby-advanced-label"><b>高级设置</b><small><span>每回合限时</span><i>·</i><span>入狱停留回合</span><i>·</i><span>胜利条件</span></small></span>
+          <span class="lobby-advanced-action">${ui.lobbyAdvanced ? '收起' : '展开'}</span>
+        </button>
+      </div>
+      <div id="lobbyAdvancedRows" class="settings-advanced" ${ui.lobbyAdvanced ? '' : 'hidden'}>${advancedSettings}</div>
+    `;
 
     $('#lobbyRoot').innerHTML = `
       <div class="lobby-main">
@@ -1500,6 +1647,7 @@
           <div class="copy-row">
             <button class="btn btn-primary btn-sm" type="button" data-act="copyInvite">复制邀请链接</button>
             <button class="btn btn-ghost btn-sm" type="button" data-act="copyCode">复制房间号</button>
+            <button class="btn btn-ghost btn-sm" type="button" data-act="qr">二维码邀请</button>
             <span class="copy-link">${esc(inviteURL(s.code))}</span>
           </div>
           <div class="seat-grid">${seatCards.join('')}</div>
@@ -1510,7 +1658,7 @@
           <section class="lobby-card">
             <h3>牌桌规则</h3>
             <p class="card-sub">房主可调整开局设置，开局后锁定。</p>
-            ${hostSettings}
+            ${settingsPanel}
             <p class="host-hint">${isHost ? '你是房主，全部玩家连接并准备后即可开始。' : '等待房主调整设置并开始游戏。'}</p>
           </section>
 
@@ -1579,7 +1727,7 @@
       <div class="topbar-left">
         <div class="brand compact"><span class="brand-mark">商</span><span class="brand-word"><strong>商海浮沉</strong><small>TABLE</small></span></div>
         <span class="top-meta round-meta">${boardPreset.name} · ${roundText}</span>
-        <span id="turnCountdown" class="turn-countdown" hidden></span>
+        <span id="turnCountdown" class="turn-countdown" hidden><span class="turn-countdown-ring" aria-hidden="true"></span><b class="turn-countdown-text"></b></span>
         ${me() && me().arrears ? `<button class="arrears-chip" type="button" data-act="tab" data-tab="bank">欠息 ${money(me().arrears)}</button>` : ''}
         <button class="rate-chip" type="button" data-act="tab" data-tab="bank" title="银行动态利率，点击查看">
           <span>存 <b>${pct(bank.depositRate)}</b></span><i></i><span>贷 <b>${bank.loanLabel || '2–4.5%'}</b></span>
@@ -1588,16 +1736,22 @@
       <div class="topbar-center">
         ${roomChip()}
         <span class="top-meta round-meta">${ended ? '牌局结束' : `轮到 ${esc(cp ? cp.name : '—')}`}</span>
+        ${nudgeButtonHTML()}
       </div>
       <div class="topbar-right">
         <button class="icon-btn theme-trigger" type="button" data-act="theme" title="切换界面主题" aria-label="切换界面主题"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"></circle><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor" stroke="none"></path></svg></button>
         ${languageChip()}
-        ${connPill()}
-        ${s.hostId === ui.meId ? '<button class="btn btn-ghost btn-sm close-room-btn" type="button" data-act="closeRoom">关闭房间</button>' : ''}
-        ${ended ? '<button class="btn btn-primary btn-sm" type="button" data-act="showResult">结果</button>' : ''}
-        <button class="icon-btn ${ui.focus ? 'on' : ''}" type="button" data-act="focus" title="${ui.focus ? '退出专注棋盘' : '专注棋盘：放大棋盘并隐藏侧栏'}">⛶</button>
-        <button class="icon-btn ${ui.sound ? 'on' : ''}" type="button" data-act="sound" title="${ui.sound ? '关闭音效' : '开启音效'}">${ui.sound ? '♪' : '∅'}</button>
         <button class="icon-btn help-btn" type="button" data-act="help" title="游戏规则" aria-label="游戏规则"><b>?</b></button>
+        ${connPill()}
+        ${ended ? '<button class="btn btn-primary btn-sm" type="button" data-act="showResult">结果</button>' : ''}
+        <details class="topbar-more">
+          <summary class="icon-btn" title="更多" aria-label="更多">⋯</summary>
+          <div class="more-menu">
+            <button class="more-item ${ui.focus ? 'active' : ''}" type="button" data-act="focus">${ui.focus ? '退出专注' : '专注棋盘'}</button>
+            <button class="more-item ${ui.sound ? 'active' : ''}" type="button" data-act="sound">${ui.sound ? '关闭音效' : '开启音效'}</button>
+            ${s.hostId === ui.meId ? '<button class="more-item danger" type="button" data-act="closeRoom">关闭房间</button>' : ''}
+          </div>
+        </details>
       </div>`;
   }
 
@@ -1646,6 +1800,8 @@
     board.style.setProperty('--board-rows', String(dims.rows));
     board.classList.remove('board--small', 'board--medium', 'board--large');
     board.classList.add(`board--${g.settings.boardSize || 'large'}`);
+    const auctionTile = g.phase === 'auction' && g.auction ? g.auction.tileIndex : null;
+    board.classList.toggle('board--auction', auctionTile !== null);
     const tiles = BOARD.map((tile) => {
       const pos = gridPos(tile.i);
       const prop = g.properties[tile.i];
@@ -1660,6 +1816,7 @@
         owner ? 'tile-owned' : '',
         prop && prop.mortgaged ? 'tile-mortgaged' : '',
         isCurrent ? 'tile-current' : '',
+        tile.i === auctionTile ? 'auction-target' : '',
         ['chance', 'fate'].includes(tile.type) ? `tile-event ${tile.type}` : '',
         tile.type === 'tax' ? 'tile-tax' : ''
       ].filter(Boolean).join(' ');
@@ -1679,6 +1836,7 @@
           ${band}
           ${tileContent(tile, prop, owner)}
           ${mortgage}${houses}${tokens}
+          ${tile.i === auctionTile ? '<span class="auction-flag">拍卖中</span>' : ''}
         </div>`;
     }).join('');
 
@@ -1720,7 +1878,7 @@
       return '<div class="tile-body"><span class="tile-icon">狱</span><span class="tile-name">监狱</span><span class="tile-sub">探监</span></div>';
     }
     if (tile.type === 'free') {
-      return '<div class="tile-body"><span class="tile-icon">停</span><span class="tile-name">免费停车</span><span class="tile-sub">领取奖池</span></div>';
+      return '<div class="tile-body"><span class="tile-icon">停</span><span class="tile-name">免费停车</span><span class="tile-sub">保底 ¥500</span></div>';
     }
     if (tile.type === 'gotojail') {
       return '<div class="tile-body"><span class="tile-icon">捕</span><span class="tile-name">入狱</span><span class="tile-sub">GO TO JAIL</span></div>';
@@ -2450,6 +2608,7 @@
         root.innerHTML = helpModal();
         root.dataset.sig = 'help';
         ui.modalSig = 'help';
+        setupHelpTabs();
         return;
       }
       if (ui.manualModal && ui.manualModal.type === 'language') {
@@ -2482,6 +2641,7 @@
       ui.modalSig = stableSig;
       ui.forceModal = false;
       root.innerHTML = modalFor(decision.type);
+      if (decision.type === 'help') setupHelpTabs();
       return;
     }
 
@@ -2500,7 +2660,81 @@
     ui.modalSig = sig;
     ui.forceModal = false;
     root.innerHTML = modalFor(manual.type, manual.payload);
+    if (manual.type === 'help') setupHelpTabs();
     if (root.querySelector('#tradeReview')) requestAnimationFrame(updateTradeReview);
+  }
+
+  function applyHelpSection() {
+    const card = $('#modalRoot .modal-card');
+    if (!card) return;
+    const sections = $$('.help-section', card);
+    if (!sections.length) return;
+    if (!sections.some((section) => section.dataset.helpKey === ui.helpSection)) {
+      ui.helpSection = sections[0].dataset.helpKey;
+    }
+    sections.forEach((section) => {
+      const active = section.dataset.helpKey === ui.helpSection;
+      section.hidden = !active;
+      section.classList.toggle('active', active);
+    });
+    $$('.help-nav-item', card).forEach((item) => {
+      const active = item.dataset.section === ui.helpSection;
+      item.classList.toggle('active', active);
+      item.setAttribute('aria-current', active ? 'true' : 'false');
+    });
+    const body = card.querySelector('.modal-body');
+    if (body) body.scrollTop = 0;
+  }
+
+  function setupHelpTabs() {
+    const card = $('#modalRoot .modal-card');
+    if (!card) return;
+    let sectionsRoot = card.querySelector('.help-sections');
+    if (!sectionsRoot) return;
+    const sections = $$('.help-section', sectionsRoot);
+    if (!sections.length) return;
+    let layout = card.querySelector('.help-layout');
+    if (!layout) {
+      layout = document.createElement('div');
+      layout.className = 'help-layout';
+      sectionsRoot.parentNode.insertBefore(layout, sectionsRoot);
+      const nav = document.createElement('nav');
+      nav.className = 'help-nav';
+      nav.setAttribute('aria-label', '规则目录');
+      layout.appendChild(nav);
+      layout.appendChild(sectionsRoot);
+      sectionsRoot.classList.add('help-sections-panel');
+    }
+    sections.forEach((section, index) => {
+      if (!section.dataset.helpKey) {
+        const num = section.querySelector('h4 i');
+        section.dataset.helpKey = num
+          ? num.textContent.trim().padStart(2, '0')
+          : String(index + 1).padStart(2, '0');
+      }
+    });
+    const nav = layout.querySelector('.help-nav');
+    if (nav && !nav.children.length) {
+      sections.forEach((section) => {
+        const h4 = section.querySelector('h4');
+        const num = section.querySelector('h4 i');
+        const title = h4
+          ? h4.textContent.replace(num ? num.textContent.trim() : '', '').trim()
+          : section.dataset.helpKey;
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'help-nav-item';
+        button.dataset.act = 'helpSection';
+        button.dataset.section = section.dataset.helpKey;
+        const badge = document.createElement('i');
+        badge.textContent = section.dataset.helpKey;
+        const label = document.createElement('span');
+        label.textContent = title;
+        button.append(badge, label);
+        nav.appendChild(button);
+      });
+    }
+    applyHelpSection();
   }
 
   function manualSignature(manual) {
@@ -2540,6 +2774,7 @@
     if (type === 'due') return dueBreakdownModal();
     if (type === 'largeBoardWarning') return largeBoardWarningModal(payload.size);
     if (type === 'help') return helpModal();
+    if (type === 'qr') return qrInviteModal();
     if (type === 'language') return languageModal();
     return '';
   }
@@ -3212,8 +3447,8 @@
     const bankNormal = ['awaitRoll', 'awaitEnd'].includes(g.phase) && !g.pending && !g.auction;
     const arrearsQuick = (p.arrears || 0) > 0
       ? `<div class="bank-arrears-quick">
-          <button class="btn btn-ghost btn-sm" type="button" data-act="bankPayArrears" ${bankNormal && p.cash >= p.arrears ? '' : 'disabled'}>一键还清欠息 <b>${money(p.arrears)}</b></button>
-          ${!bankNormal ? '<span>当前无法办理还款。</span>' : p.cash < p.arrears ? '<span>现金不足，请先取款或变卖资产。</span>' : ''}
+          <button class="btn btn-ghost btn-sm" type="button" data-act="bankPayArrears" ${bankNormal && p.cash + (p.deposit || 0) >= p.arrears ? '' : 'disabled'}>一键还清欠息 <b>${money(p.arrears)}</b></button>
+          ${!bankNormal ? '<span>当前无法办理还款。</span>' : p.cash + (p.deposit || 0) < p.arrears ? '<span>现金与存款不足，请先变卖资产。</span>' : ''}
         </div>`
       : '';
     return modalShell({
@@ -3532,6 +3767,41 @@
     $('#confirmRoot').innerHTML = '';
   }
 
+  function qrInviteModal() {
+    const s = ui.state;
+    if (!s) return '';
+    const url = inviteURL(s.code);
+    let svg = '';
+    try {
+      if (typeof qrcode !== 'function') throw new Error('QR library unavailable');
+      const qr = qrcode(0, 'M');
+      qr.addData(url);
+      qr.make();
+      svg = qr.createSvgTag({ cellSize: 7, margin: 2, scalable: true });
+    } catch (err) {
+      svg = '';
+    }
+    return modalShell({
+      eyebrow: 'ROOM INVITE',
+      title: '扫码加入',
+      sub: `房间 ${s.code}`,
+      dismissible: true,
+      narrow: true,
+      body: `
+        <div class="qr-invite">
+          ${svg
+            ? `<div class="qr-code-box" aria-label="房间邀请二维码">${svg}</div>`
+            : '<div class="qr-error">二维码生成失败，请改用复制邀请链接。</div>'}
+          <p class="qr-url-label">当前邀请地址</p>
+          <code class="qr-url">${esc(url)}</code>
+          <p class="modal-note">同一局域网内用手机扫码，或复制邀请链接。</p>
+        </div>`,
+      foot: `
+        <button class="btn btn-ghost" type="button" data-act="closeModal">关闭</button>
+        <button class="btn btn-primary" type="button" data-act="copyInvite">复制邀请链接</button>`
+    });
+  }
+
   function helpModalEn() {
     return modalShell({
       eyebrow: 'HOW TO PLAY',
@@ -3557,10 +3827,10 @@
           </section>
           <section class="help-section"><h4><i>04</i> City Bank</h4>
             <p>Deposit rates float with total deposits. Loan rates are tiered by outstanding principal: <b>2% up to 20k, 3% for 20–50k, 4.5% above 50k</b> per round. Interest is settled at the end of the turn from cash, then savings; any shortfall becomes arrears and is charged 5% simple interest. Principal is never force-settled and interest is not added to principal.</p>
-            <p>Borrowing is capped by 75% of net worth (minimum ¥60,000), 40% of the bank reserve, and ¥100,000; with the recommended reserves the ceilings are about ¥70,000 / ¥80,000 / ¥100,000 for small / medium / large boards. A loan or arrears does not block trading, but you cannot net-transfer assets out. Mortgage payouts come from the bank reserve, and redemption returns 110% to it. The bank-owned assets list shows recovered properties; land on one to buy it and rebuild. If you have arrears, the bank screen offers a one-click button to pay them off.</p>
+            <p>Borrowing is capped by 75% of net worth (minimum ¥60,000), 40% of the bank reserve, and ¥100,000; with the recommended reserves the ceilings are about ¥70,000 / ¥80,000 / ¥100,000 for small / medium / large boards. A loan or arrears does not block trading, but you cannot net-transfer assets out. Mortgage payouts come from the bank reserve, and redemption returns 110% to it. The bank-owned assets list shows recovered properties; land on one to buy it and rebuild. If you have arrears, the bank screen offers a one-click button to pay them off; it uses cash first and draws the remainder from savings.</p>
           </section>
           <section class="help-section"><h4><i>05</i> Chance, Fate & special tiles</h4>
-            <p>There are 28 Chance and 28 Fate cards, including cash, movement, repairs, dividends, release cards and jail. City and luxury taxes, plus some fine/fee cards, feed the Free Parking pot; repair fees do not. Landing on Free Parking collects the pot, but you cannot roll on your next turn (you can still manage assets and end the turn). Utilities also pay their owner <b>¥300 per property per round</b>.</p>
+            <p>There are 28 Chance and 28 Fate cards, including cash, movement, repairs, dividends, release cards and jail. City and luxury taxes, plus some fine/fee cards, feed the Free Parking pot; repair fees do not. The base pot is guaranteed at ¥500 and resets to ¥500 after collection. Landing on Free Parking collects the pot, but you cannot roll on your next turn (you can still manage assets and end the turn). Card moves to Free Parking also trigger the rest. Utilities also pay their owner <b>¥300 per property per round</b>.</p>
           </section>
           <section class="help-section"><h4><i>06</i> Debt, bankruptcy & victory</h4>
             <p>If cash is short, mortgage, sell buildings, withdraw savings or borrow. If you still cannot pay, declare bankruptcy. The bank first covers the creditor's unpaid amount up to its available reserve, then takes the bankrupt player's cash, savings and property; loans are written off.</p>
@@ -3598,10 +3868,10 @@
           </section>
           <section class="help-section"><h4><i>04</i> Городской банк</h4>
             <p>Ставка по вкладам зависит от суммы вкладов. Кредит считается ступенями: <b>2% до 20 тыс., 3% на 20–50 тыс., 4,5% свыше 50 тыс.</b> за раунд. Проценты списываются в конце хода с наличных, затем с вклада; недостаток становится задолженностью с 5% простых. Основной долг не взыскивается принудительно, проценты не добавляются к нему.</p>
-            <p>Кредит ограничен 75% капитала (минимум ¥60,000), 40% резерва банка и ¥100,000; при рекомендуемом резерве пределы — около ¥70,000 / ¥80,000 / ¥100,000 для малой / средней / большой доски. Кредит или задолженность не блокируют сделки, но активы нельзя выводить с чистым убытком. Залог выплачивается из резерва банка, а выкуп возвращает в него 110%. В списке активов банка видны изъятые объекты; остановитесь на них, чтобы купить и застроить заново. При наличии задолженности в банке есть кнопка погашения всех процентов одним нажатием.</p>
+            <p>Кредит ограничен 75% капитала (минимум ¥60,000), 40% резерва банка и ¥100,000; при рекомендуемом резерве пределы — около ¥70,000 / ¥80,000 / ¥100,000 для малой / средней / большой доски. Кредит или задолженность не блокируют сделки, но активы нельзя выводить с чистым убытком. Залог выплачивается из резерва банка, а выкуп возвращает в него 110%. В списке активов банка видны изъятые объекты; остановитесь на них, чтобы купить и застроить заново. При наличии задолженности в банке есть кнопка погашения всех процентов одним нажатием: сначала используются наличные, остаток списывается со вклада.</p>
           </section>
           <section class="help-section"><h4><i>05</i> Шанс, Судьба и особые клетки</h4>
-            <p>В колоде 28 карт Шанса и 28 карт Судьбы: деньги, перемещение, ремонт, дивиденды, освобождение и тюрьма. Городской налог, налог на роскошь и часть штрафов/сборов пополняют банк Бесплатной парковки; ремонтные сборы — нет. Остановка на Бесплатной парковке забирает банк, но в следующий свой ход вы не бросаете кубики (активами управлять можно, затем завершите ход). Коммунальные предприятия приносят владельцу <b>¥300 за объект за раунд</b>.</p>
+            <p>В колоде 28 карт Шанса и 28 карт Судьбы: деньги, перемещение, ремонт, дивиденды, освобождение и тюрьма. Городской налог, налог на роскошь и часть штрафов/сборов пополняют банк Бесплатной парковки; ремонтные сборы — нет. Базовый банк гарантированно не меньше ¥500 и после получения сбрасывается до ¥500. Остановка на Бесплатной парковке забирает банк, но в следующий свой ход вы не бросаете кубики (активами управлять можно, затем завершите ход). Перемещение картой на Бесплатную парковку также запускает отдых. Коммунальные предприятия приносят владельцу <b>¥300 за объект за раунд</b>.</p>
           </section>
           <section class="help-section"><h4><i>06</i> Долги, банкротство и победа</h4>
             <p>Если денег не хватает, заложите недвижимость, продайте постройки, снимите вклад или возьмите кредит. Если оплатить невозможно — объявите банкротство. Банк сначала покрывает долг кредитору в пределах резерва, затем забирает наличные, вклады и недвижимость банкрота; кредиты списываются.</p>
@@ -3655,11 +3925,11 @@
           <section class="help-section">
             <h4><i>04</i> 城市银行</h4>
             <p>银行提供存款、取款、贷款和还款。存款利率随存款总量浮动：存款越少，银行越愿意提高利率吸储。贷款按余额阶梯计息：<b>2 万以内 2%，2–5 万 3%，5 万以上 4.5%</b>。利息在回合结束时先扣现金、再扣存款；不足部分记为<b>欠息</b>，欠息按 <b>5%</b> 单利计罚，且不能再借新贷款。本金不会强制平账，也不会把利息滚入本金。</p>
-            <p>贷款额度为净资产的 75%（不足 ¥60,000 按 ¥60,000 计），同时受银行准备金 40% 与最高 ¥100,000 限制；按推荐准备金，小 / 中 / 大棋盘贷款上限约为 <b>¥70,000 / ¥80,000 / ¥100,000</b>（开局受净资产保底约束，通常可借 ¥60,000）。有贷款或欠息时仍可交易，但不能通过交易净转出资产，防止“套现后认输”。房主可在开局前把银行准备金设为 <b>¥50,000–¥2,000,000</b>；系统会按棋盘城市数量给出建议：小棋盘 17.5 万、中棋盘 20 万、大棋盘 25 万。购买土地、拍卖与建造费用进入银行。抵押取得的现金从银行准备金支出，赎回时支付 110% 并回流银行准备金。债务处理时可以向银行取款或借款自救。当前净资产最低、无欠息且未使用过救济贷的玩家，可申请一次 <b>2% / 轮、最高 ¥30,000</b> 的救济贷。若存在欠息，银行界面会提供一键还清欠息按钮。</p>
+            <p>贷款额度为净资产的 75%（不足 ¥60,000 按 ¥60,000 计），同时受银行准备金 40% 与最高 ¥100,000 限制；按推荐准备金，小 / 中 / 大棋盘贷款上限约为 <b>¥70,000 / ¥80,000 / ¥100,000</b>（开局受净资产保底约束，通常可借 ¥60,000）。有贷款或欠息时仍可交易，但不能通过交易净转出资产，防止“套现后认输”。房主可在开局前把银行准备金设为 <b>¥50,000–¥2,000,000</b>；系统会按棋盘城市数量给出建议：小棋盘 17.5 万、中棋盘 20 万、大棋盘 25 万。购买土地、拍卖与建造费用进入银行。抵押取得的现金从银行准备金支出，赎回时支付 110% 并回流银行准备金。债务处理时可以向银行取款或借款自救。当前净资产最低、无欠息且未使用过救济贷的玩家，可申请一次 <b>2% / 轮、最高 ¥30,000</b> 的救济贷。若存在欠息，银行界面会提供一键还清欠息按钮，优先使用现金，差额自动从存款补足。</p>
           </section>
           <section class="help-section">
             <h4><i>05</i> 机会、命运与特殊格</h4>
-            <p>机会 / 命运各 28 张，包含现金奖励、罚款、移动、修缮、全员分红、出狱卡与牢狱之灾。不同尺寸的棋盘会放置不同数量的机会 / 命运格；城市税、奢侈税以及部分罚单/税费卡牌会进入「免费停车」奖池，建筑修缮费不会进入奖池。落在免费停车格可领取全部奖池，但下一次自己的回合不能投骰子（仍可管理资产后结束回合）。</p>
+            <p>机会 / 命运各 28 张，包含现金奖励、罚款、移动、修缮、全员分红、出狱卡与牢狱之灾。不同尺寸的棋盘会放置不同数量的机会 / 命运格；城市税、奢侈税以及部分罚单/税费卡牌会进入「免费停车」奖池，建筑修缮费不会进入奖池。免费停车场底池保底 ¥500，领取后重置为 ¥500；落在免费停车格可领取全部奖池，但下一次自己的回合不能投骰子（仍可管理资产后结束回合）。通过卡牌进入免费停车场也会触发休息。</p>
             <p>公用事业（电力公司、自来水厂）除正常租金外，每轮还会为业主带来 <b>每处 ¥300</b> 的经营收益；拥有两处可叠加。</p>
           </section>
           <section class="help-section">
@@ -3672,7 +3942,7 @@
         <div class="help-facts">
           <span>起点 +¥2,000</span><span>提前保释 ¥1,000</span><span>回合 45 / 60 / 90 秒</span><span>银行 5 万–200 万</span><span>认输 / 关房 2 秒确认</span><span>高对比模式</span>
         </div>
-        <p class="trade-note" style="margin-top:12px">点击棋盘任意格子查看地契与租金表；点击玩家行查看其资产和当前位置。右上角 <b>⛶</b> 可进入专注棋盘模式，<b>◐</b> 可切换雾白石墨 / 午夜蓝金 / 暖沙石墨 / 东方纸本 / 松烟墨金五套主题；主题只保存在你的浏览器，不影响其他玩家。</p>`,
+        <p class="trade-note" style="margin-top:12px">点击棋盘任意格子查看地契与租金表；点击玩家行查看其资产和当前位置。顶栏「更多」菜单中的<b>专注棋盘</b>可进入聚焦模式；<b>◐</b> 可切换雾白石墨 / 午夜蓝金 / 暖沙石墨 / 东方纸本 / 松烟墨金五套主题；主题只保存在你的浏览器，不影响其他玩家。</p>`,
       foot: '<button class="btn btn-primary" type="button" data-act="closeModal">开始经营</button>'
     });
   }
@@ -3686,6 +3956,18 @@
     ui.manualModal = { type, payload: payload || {} };
     ui.forceModal = true;
     renderModals();
+  }
+
+  function closeModalAnimated() {
+    const backdrop = $('#modalRoot .modal-backdrop');
+    const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const canAnimate = Boolean(ui.manualModal) || !decisionForState();
+    if (backdrop && canAnimate && !reduce && !backdrop.classList.contains('modal-closing')) {
+      backdrop.classList.add('modal-closing');
+      setTimeout(closeManualModal, 160);
+      return;
+    }
+    closeManualModal();
   }
 
   function closeManualModal() {
@@ -3778,6 +4060,7 @@
     if (!event.target.closest('.feedback-dock')) toggleFeedback(false);
     const el = event.target.closest('[data-act]');
     if (!el) return;
+    ui.clickOrigin = { el, at: Date.now() };
     const act = el.dataset.act;
     if (act === 'feedback') {
       toggleFeedback();
@@ -3793,7 +4076,7 @@
     }
     if (act === 'closeModal') {
       if (el.dataset.backdrop === '1' && event.target.closest('.modal-card')) return;
-      closeManualModal();
+      closeModalAnimated();
       return;
     }
     if (ui.motionLock && !['theme', 'themeChoice', 'closeTheme', 'contrast', 'language', 'languagePick', 'languageStress', 'languageConfirm', 'languageCancel', 'help', 'closeModal'].includes(act)) return;
@@ -3811,8 +4094,17 @@
       return;
     }
     if (act === 'themeChoice') {
-      applyTheme(el.dataset.theme, true);
-      renderThemePanel();
+      const nextTheme = el.dataset.theme;
+      const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (document.startViewTransition && !reduce) {
+        document.startViewTransition(() => {
+          applyTheme(nextTheme, true);
+          renderThemePanel();
+        });
+      } else {
+        applyTheme(nextTheme, true);
+        renderThemePanel();
+      }
       sfx('click');
       return;
     }
@@ -4220,6 +4512,34 @@
       sfx('click');
       return;
     }
+    if (act === 'lobbyAdvanced') {
+      ui.lobbyAdvanced = !ui.lobbyAdvanced;
+      renderLobby();
+      return;
+    }
+    if (act === 'helpSection') {
+      ui.helpSection = el.dataset.section || null;
+      applyHelpSection();
+      return;
+    }
+    if (act === 'qr') {
+      openManualModal('qr');
+      sfx('click');
+      return;
+    }
+    if (act === 'nudge') {
+      const targetId = el.dataset.id;
+      const now = Date.now();
+      if (!targetId || now < ui.nudgeUntil) return;
+      ui.nudgeUntil = now + 5000;
+      updateNudgeButtons();
+      const result = await sendAction('nudge', { targetId });
+      if (!result.ok) {
+        ui.nudgeUntil = 0;
+        updateNudgeButtons();
+      }
+      return;
+    }
     if (act === 'bankMode') {
       ui.bankMode = el.dataset.mode || 'deposit';
       ui.forceModal = true;
@@ -4241,7 +4561,7 @@
       const p = me();
       const amount = Number(p && p.arrears) || 0;
       if (!amount) return;
-      const result = await sendAction('game.bankRepay', { amount });
+      const result = await sendAction('game.bankPayArrears', {});
       if (result.ok) {
         ui.forceModal = true;
         renderModals();
@@ -4383,7 +4703,7 @@
         return;
       }
       if ($('#modalRoot').firstElementChild) {
-        closeManualModal();
+        closeModalAnimated();
         return;
       }
     }
@@ -4458,7 +4778,12 @@
       }
       sendAction('lobby.settings', { settings: { ...s.settings, [key]: value } });
     });
-    document.addEventListener('keydown', handleKeydown);
+    document.addEventListener('click', (event) => {
+    $$('details.topbar-more[open]').forEach((menu) => {
+      if (!menu.contains(event.target)) menu.open = false;
+    });
+  });
+  document.addEventListener('keydown', handleKeydown);
     setInterval(updateTurnCountdown, 500);
     window.addEventListener('resize', () => {
       if (ui.state && ui.state.phase !== 'lobby') applyBoardScale();

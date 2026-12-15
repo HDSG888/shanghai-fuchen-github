@@ -51,6 +51,7 @@ test('初始化 58 格棋盘与 2 位玩家', () => {
   assert.equal(D.BOARD.filter((tile) => tile.type === 'chance').length, 3);
   assert.equal(D.BOARD.filter((tile) => tile.type === 'fate').length, 3);
   assert.equal(D.BANK_RESERVE, 250000);
+  assert.equal(game.freeParkingPot, D.FREE_PARKING_BASE);
   assert.equal(D.CHANCE_CARDS.find((c) => c.id === 'c10').effect.targetType, 'free');
   assert.equal(D.FATE_CARDS.find((c) => c.id === 'f12').effect.targetType, 'jail');
   game.players.forEach((p) => {
@@ -178,7 +179,7 @@ test('双骰奖励与连续三次双骰入狱', () => {
   assert.equal(game.phase, 'awaitRoll');
   assert.equal(game.turn.extraRoll, true);
   assert.equal(player(game, 'a').position, 4);
-  assert.equal(game.freeParkingPot, 2000);
+  assert.equal(game.freeParkingPot, 2500);
   perform(game, 'a', 'roll', {}, [1, 1]);
   assert.equal(game.pending.type, 'purchase');
   perform(game, 'a', 'buy');
@@ -359,6 +360,20 @@ test('贷款上限受净资产 75% 与银行准备金 40% 限制', () => {
   assert.equal(Engine.availableBorrow(bank, player(bank, 'a')), 60000);
   const lowReserve = makeGame(2, { boardSize: 'large', bankReserve: 100000 });
   assert.equal(Engine.availableBorrow(lowReserve, player(lowReserve, 'a')), 40000);
+});
+
+test('一键还清欠息会先用现金再用存款', () => {
+  const game = makeGame(2);
+  const a = player(game, 'a');
+  a.cash = 200;
+  a.deposit = 1000;
+  a.arrears = 800;
+  a.arrearsBase = 800;
+  perform(game, 'a', 'bankPayArrears');
+  assert.equal(a.cash, 0);
+  assert.equal(a.deposit, 400);
+  assert.equal(a.arrears, 0);
+  assert.equal(a.arrearsBase, 0);
 });
 
 test('银行支持小额还款（不计整数百元门槛）', () => {
@@ -893,7 +908,7 @@ test('机会卡税费进入免费停车场奖池', () => {
   assert.equal(game.pending.type, 'card');
   perform(game, 'a', 'cardAck');
   assert.equal(player(game, 'a').cash, 15000 - 800);
-  assert.equal(game.freeParkingPot, 800);
+  assert.equal(game.freeParkingPot, 1300);
 });
 
 test('进入免费停车场后下回合不能投骰子，但可管理资产', () => {
@@ -905,7 +920,8 @@ test('进入免费停车场后下回合不能投骰子，但可管理资产', ()
   perform(game, 'a', 'roll', {}, [1, 1]);
   assert.equal(a.position, D.FREE_PARKING_INDEX);
   assert.equal(a.skipNextRoll, true);
-  assert.equal(game.freeParkingPot, 0);
+  assert.equal(game.freeParkingPot, D.FREE_PARKING_BASE);
+  assert.equal(a.cash, 15500);
   perform(game, 'a', 'endTurn');
   perform(game, 'b', 'endTurn');
   assert.equal(game.turn.playerId, 'a');
