@@ -4589,5 +4589,365 @@ html[data-theme="pine"] {
 }
 .owner-flag { filter: drop-shadow(0 0 1.5px #fff) drop-shadow(1px 1px 1px rgba(0, 0, 0, .4)); }
 
+/* ==========================================================================
+   v3.0.1 polish: theme glass, capsule sliders, 3D dice, readable city names
+   ========================================================================== */
+
+/* Desktop city names: allow 4+ character names to wrap instead of clipping. */
+.tile-name {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  white-space: normal;
+  overflow: hidden;
+  text-overflow: clip;
+  word-break: break-all;
+  max-height: 2.24em;
+  line-height: 1.08;
+}
+.tile-name.long { line-height: 1.04; }
+.edge-left .tile-body { padding-right: clamp(3px, .78cqw, 8px); }
+.edge-right .tile-body { padding-left: clamp(3px, .78cqw, 8px); }
+.edge-top .tile-body { padding-bottom: clamp(3px, .78cqw, 8px); }
+.edge-bottom .tile-body { padding-top: clamp(3px, .78cqw, 8px); }
+
+/* Shared sliding capsule thumb for sidebar tabs and lobby segmented settings. */
+.tabs-head[data-slider],
+.seg[data-slider] {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+}
+.capsule-thumb {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 0;
+  width: 0;
+  height: 0;
+  border-radius: 999px;
+  pointer-events: none;
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--glass-spec) 46%, transparent), transparent 55%),
+    linear-gradient(145deg, color-mix(in srgb, var(--capsule-refract) 96%, transparent), color-mix(in srgb, var(--t-panel-glass) 20%, transparent));
+  border: 1px solid color-mix(in srgb, var(--glass-edge) 78%, transparent);
+  box-shadow:
+    inset 0 1px 0 var(--glass-spec),
+    inset 0 -1px 0 rgba(0, 0, 0, .06),
+    0 8px 18px color-mix(in srgb, var(--glass-shadow) 45%, transparent);
+  backdrop-filter: blur(16px) saturate(170%);
+  -webkit-backdrop-filter: blur(16px) saturate(170%);
+  transition: transform .42s cubic-bezier(.3, 1.42, .45, 1), width .42s cubic-bezier(.3, 1.42, .45, 1), height .42s cubic-bezier(.3, 1.42, .45, 1);
+  will-change: transform, width;
+}
+.tabs-head[data-slider] {
+  margin: 7px 8px 0;
+  padding: 4px;
+  gap: 4px;
+  border: 1px solid color-mix(in srgb, var(--glass-edge) 64%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--t-panel-glass) 42%, transparent);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--glass-spec) 55%, transparent);
+}
+.tab-btn,
+.seg button {
+  position: relative;
+  z-index: 1;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+.tabs-head .tab-btn {
+  min-height: 32px;
+  border: 0;
+  border-radius: 999px;
+}
+.tab-btn.active {
+  border-bottom-color: transparent;
+  background: transparent;
+}
+.seg[data-slider] {
+  padding: 4px;
+  gap: 4px;
+  border: 1px solid color-mix(in srgb, var(--glass-edge) 64%, transparent);
+  border-radius: 999px;
+  background:
+    linear-gradient(145deg, color-mix(in srgb, var(--glass-refract) 34%, transparent), transparent 66%),
+    color-mix(in srgb, var(--t-panel-glass) 44%, transparent);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--glass-spec) 50%, transparent);
+}
+.seg[data-slider] button {
+  min-height: 30px;
+  border-radius: 999px;
+}
+.seg button.active {
+  color: #1e352f;
+  background: transparent;
+  box-shadow: none;
+}
+.tabs-head .tab-btn:focus-visible,
+.seg button:focus-visible {
+  outline: 2px solid var(--t-accent);
+  outline-offset: -2px;
+}
+
+/* Theme-tinted due capsule and arrears warning pulse. */
+.due-capsule {
+  border-color: color-mix(in srgb, var(--glass-edge) 82%, transparent);
+  background:
+    linear-gradient(145deg, color-mix(in srgb, var(--capsule-refract) 88%, transparent), transparent 64%),
+    color-mix(in srgb, var(--t-panel-glass) 46%, transparent);
+  color: var(--t-landing-text);
+  box-shadow:
+    inset 0 1px 0 var(--glass-spec),
+    inset 0 -1px 0 rgba(0, 0, 0, .06),
+    0 10px 22px color-mix(in srgb, var(--glass-shadow) 50%, transparent);
+  backdrop-filter: blur(22px) saturate(175%);
+  -webkit-backdrop-filter: blur(22px) saturate(175%);
+}
+.due-capsule:hover {
+  border-color: color-mix(in srgb, var(--t-accent) 55%, var(--glass-edge));
+  box-shadow:
+    inset 0 1px 0 var(--glass-spec),
+    inset 0 -1px 0 rgba(0, 0, 0, .06),
+    0 13px 26px color-mix(in srgb, var(--glass-shadow) 62%, transparent);
+}
+.due-capsule-icon {
+  background: linear-gradient(145deg, color-mix(in srgb, var(--glass-refract) 62%, transparent), transparent);
+  box-shadow: inset 0 1px 0 var(--glass-spec);
+  color: var(--t-accentdeep);
+}
+.due-capsule-main span,
+.due-capsule-side span { color: var(--t-landing-muted); }
+.due-capsule-main b { color: var(--t-accentdeep); }
+.due-capsule-side b { color: var(--t-landing-text); }
+.due-capsule.clear .due-capsule-main b { color: var(--t-landing-text); }
+.due-capsule.warn { border-color: color-mix(in srgb, #b27a28 55%, var(--glass-edge)); }
+.due-capsule.danger { border-color: color-mix(in srgb, #a44a3e 62%, var(--glass-edge)); }
+.due-capsule.danger .due-capsule-main b { color: #a44a3e; }
+.due-capsule.danger-pulse { animation: dueArrearsPulse 2.4s ease-in-out infinite; }
+@keyframes dueArrearsPulse {
+  0%, 100% {
+    box-shadow: inset 0 1px 0 var(--glass-spec), 0 0 0 0 rgba(176, 62, 48, 0), 0 10px 22px color-mix(in srgb, var(--glass-shadow) 50%, transparent);
+    border-color: color-mix(in srgb, #a44a3e 55%, var(--glass-edge));
+  }
+  50% {
+    box-shadow: inset 0 1px 0 var(--glass-spec), 0 0 0 6px rgba(176, 62, 48, .24), 0 12px 26px color-mix(in srgb, var(--glass-shadow) 60%, transparent);
+    border-color: color-mix(in srgb, #b64b3c 86%, var(--glass-edge));
+  }
+}
+
+/* Purchase funding options. */
+.purchase-funding-list { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+.purchase-funding-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 10px;
+  border: 1px solid rgba(25, 51, 46, .1);
+  border-radius: 9px;
+  background: rgba(25, 51, 46, .035);
+  color: #746650;
+  font-size: 9px;
+  line-height: 1.5;
+}
+.purchase-funding-row b { color: #3d5449; font-size: 10px; }
+.purchase-funding-row span { text-align: right; }
+.purchase-funding-terms em { font-style: normal; }
+
+/* 3D tumbling dice. */
+.center-dice { perspective: clamp(260px, 58cqw, 700px); perspective-origin: 50% 42%; }
+.die {
+  --die-size: clamp(34px, 8.7cqw, 70px);
+  position: relative;
+  display: block;
+  width: var(--die-size);
+  height: var(--die-size);
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  transform: none;
+  transform-style: preserve-3d;
+  will-change: transform;
+}
+.die-cube {
+  position: absolute;
+  inset: 0;
+  display: block;
+  transform-style: preserve-3d;
+  transform: rotateZ(var(--rot, 0deg)) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
+}
+.die-face {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  grid-template-rows: repeat(3, 1fr);
+  padding: calc(var(--die-size) * .16);
+  border: 1px solid rgba(255, 255, 255, .72);
+  border-radius: calc(var(--die-size) * .17);
+  background:
+    radial-gradient(120% 100% at 25% 10%, rgba(255, 255, 255, .92), transparent 44%),
+    linear-gradient(145deg, #fffdf8, #e6d8bc);
+  box-shadow:
+    inset 0 0 0 1px rgba(120, 91, 43, .16),
+    inset 0 -2px 5px rgba(90, 72, 38, .2),
+    0 6px 12px rgba(0, 0, 0, .24);
+  backface-visibility: hidden;
+  overflow: hidden;
+}
+.die-face .pip { width: 46%; height: 46%; }
+.die-face-front { transform: translateZ(calc(var(--die-size) / 2)); }
+.die-face-back { transform: rotateY(180deg) translateZ(calc(var(--die-size) / 2)); }
+.die-face-right { transform: rotateY(90deg) translateZ(calc(var(--die-size) / 2)); }
+.die-face-left { transform: rotateY(-90deg) translateZ(calc(var(--die-size) / 2)); }
+.die-face-top { transform: rotateX(90deg) translateZ(calc(var(--die-size) / 2)); }
+.die-face-bottom { transform: rotateX(-90deg) translateZ(calc(var(--die-size) / 2)); }
+.die.die-empty .die-cube { display: none; }
+.die.die-empty::after {
+  content: "?";
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: rgba(38, 59, 52, .3);
+  font-family: var(--serif);
+  font-size: clamp(17px, 4.2cqw, 34px);
+}
+.die.rolling { animation: none; box-shadow: none; }
+.die.rolling .die-cube { animation: diceTumble3d .56s cubic-bezier(.2, .7, .25, 1) both; }
+.die:nth-child(2).rolling .die-cube { animation-delay: .05s; animation-duration: .52s; }
+.die.landed { animation: dieBounce .24s cubic-bezier(.2, .72, .2, 1) both; }
+.die:nth-child(2).landed { animation-delay: .05s; }
+@keyframes diceTumble3d {
+  0% { transform: rotateZ(0deg) rotateX(0deg) rotateY(0deg) translateY(0) scale(.92); }
+  20% { transform: rotateZ(-8deg) rotateX(118deg) rotateY(-88deg) translateY(-18%) scale(1.07); }
+  50% { transform: rotateZ(6deg) rotateX(238deg) rotateY(-186deg) translateY(-7%) scale(1.02); }
+  80% { transform: rotateZ(-4deg) rotateX(332deg) rotateY(-292deg) translateY(-14%) scale(1.05); }
+  100% { transform: rotateZ(0deg) rotateX(360deg) rotateY(-360deg) translateY(0) scale(1); }
+}
+@keyframes dieBounce {
+  0% { transform: translateY(-9px) scale(1.045); }
+  55% { transform: translateY(2px) scale(.985); }
+  100% { transform: translateY(0) scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .die.rolling .die-cube { animation: none; }
+  .die.landed { animation: none; }
+  .capsule-thumb { transition: none; }
+  .due-capsule.danger-pulse { animation: none; }
+}
+
+/* Liquid-glass topbar and table-action buttons. */
+.topbar .topbar-right > .icon-btn,
+.topbar .topbar-right > .btn,
+.topbar .topbar-right > .theme-launch,
+.topbar .topbar-right > .top-meta,
+.topbar .room-chip,
+.topbar .rate-chip,
+.topbar .arrears-chip {
+  border-radius: 999px;
+  border-color: color-mix(in srgb, var(--glass-edge) 66%, transparent);
+  background:
+    linear-gradient(145deg, color-mix(in srgb, var(--glass-refract) 88%, transparent), transparent 66%),
+    color-mix(in srgb, var(--t-topbar-chip, rgba(255, 255, 255, .08)) 76%, transparent);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--glass-spec) 78%, transparent),
+    inset 0 -1px 0 rgba(0, 0, 0, .12),
+    0 8px 20px color-mix(in srgb, var(--glass-shadow) 52%, transparent);
+  backdrop-filter: blur(22px) saturate(180%);
+  -webkit-backdrop-filter: blur(22px) saturate(180%);
+}
+.topbar .topbar-right > .icon-btn:hover,
+.topbar .topbar-right > .btn:hover,
+.topbar .topbar-right > .theme-launch:hover,
+.topbar .room-chip:hover,
+.topbar .rate-chip:hover {
+  background:
+    linear-gradient(145deg, color-mix(in srgb, var(--glass-refract) 98%, transparent), transparent 64%),
+    color-mix(in srgb, var(--t-topbar-chip, rgba(255, 255, 255, .08)) 96%, transparent);
+  border-color: color-mix(in srgb, var(--t-topbar-gold) 50%, transparent);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--glass-spec) 92%, transparent),
+    0 11px 26px color-mix(in srgb, var(--glass-shadow) 58%, transparent);
+  transform: translateY(-1px);
+}
+.topbar .topbar-right > .close-room-btn {
+  color: #c05a4a;
+  border-color: color-mix(in srgb, #c05a4a 42%, var(--glass-edge));
+  background:
+    linear-gradient(145deg, rgba(192, 90, 74, .22), transparent 66%),
+    color-mix(in srgb, var(--t-topbar-chip, rgba(255, 255, 255, .08)) 76%, transparent);
+}
+.topbar .topbar-right > .btn-primary {
+  color: #2b2418;
+  border-color: rgba(255, 243, 208, .62);
+  background:
+    radial-gradient(110% 90% at 25% 0%, rgba(255, 255, 255, .55), transparent 55%),
+    linear-gradient(150deg, #f7e4b2, #d4ab60 58%, #ad8136);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, .72),
+    inset 0 -2px 5px rgba(96, 62, 18, .16),
+    0 8px 20px rgba(120, 80, 25, .26);
+}
+.topbar .room-chip button {
+  border: 1px solid color-mix(in srgb, var(--glass-edge) 50%, transparent);
+  background: color-mix(in srgb, var(--t-topbar-gold) 14%, transparent);
+}
+.center-actions .btn {
+  border-radius: 999px;
+  color: #f6eedb;
+  border: 1px solid color-mix(in srgb, var(--glass-edge) 46%, transparent);
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--glass-spec) 26%, transparent), transparent 52%),
+    color-mix(in srgb, var(--glass-refract) 68%, rgba(4, 18, 16, .54));
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--glass-spec) 74%, transparent),
+    inset 0 -1px 0 rgba(0, 0, 0, .22),
+    0 10px 22px rgba(0, 0, 0, .28);
+  backdrop-filter: blur(18px) saturate(170%);
+  -webkit-backdrop-filter: blur(18px) saturate(170%);
+  font-weight: 700;
+  transition: transform .2s var(--lg-ease), box-shadow .2s var(--lg-ease), filter .2s var(--lg-ease), background .2s var(--lg-ease);
+}
+.center-actions .btn-ghost { color: #f6eedb; }
+.center-actions .btn:hover:not(:disabled) {
+  transform: translateY(-2px);
+  filter: brightness(1.08);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--glass-spec) 92%, transparent),
+    inset 0 -1px 0 rgba(0, 0, 0, .2),
+    0 14px 28px rgba(0, 0, 0, .34);
+}
+.center-actions .btn:active:not(:disabled) { transform: scale(.96); }
+.center-actions .btn-primary {
+  color: #241c0e;
+  border-color: rgba(255, 243, 208, .66);
+  background:
+    radial-gradient(110% 90% at 25% 0%, rgba(255, 255, 255, .62), transparent 55%),
+    linear-gradient(150deg, #f8e6b7, #d6ae64 56%, #ad8136);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, .82),
+    inset 0 -3px 7px rgba(96, 62, 18, .18),
+    0 10px 24px rgba(120, 80, 25, .34),
+    0 0 0 1px rgba(255, 215, 130, .12);
+}
+.center-actions .btn:disabled { opacity: .48; filter: saturate(.65); }
+.btn:focus-visible,
+.icon-btn:focus-visible,
+.theme-launch:focus-visible {
+  outline: 2px solid var(--t-accent);
+  outline-offset: 2px;
+}
+
+/* Per-theme refraction tint for glass capsules, stronger than the panel wash. */
+:root,
+html[data-theme="daylight"] { --capsule-refract: rgba(126, 182, 214, .48); }
+html[data-theme="midnight"] { --capsule-refract: rgba(54, 121, 152, .62); }
+html[data-theme="atelier"] { --capsule-refract: rgba(180, 120, 76, .55); }
+html[data-theme="paper"] { --capsule-refract: rgba(203, 164, 133, .46); }
+html[data-theme="pine"] { --capsule-refract: rgba(63, 131, 96, .58); }
+
+
 
 

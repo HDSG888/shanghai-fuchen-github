@@ -217,7 +217,7 @@
       cityCount: 28,
       chanceCount: 1,
       fateCount: 1,
-      bankReserve: 700000,
+      bankReserve: 175000,
       maxPlayers: 5,
       recommended: '2–3 人',
       desc: '节奏快，最多 5 人，建议 2–3 人'
@@ -232,7 +232,7 @@
       cityCount: 32,
       chanceCount: 2,
       fateCount: 2,
-      bankReserve: 800000,
+      bankReserve: 200000,
       maxPlayers: 5,
       recommended: '3–5 人',
       desc: '均衡，最多 5 人，建议 3–5 人'
@@ -247,7 +247,7 @@
       cityCount: 40,
       chanceCount: 3,
       fateCount: 3,
-      bankReserve: 1000000,
+      bankReserve: 250000,
       maxPlayers: 6,
       recommended: '4–6 人',
       desc: '完整城市版，最多 6 人，建议 4–6 人'
@@ -263,12 +263,12 @@
   const RENT_MULTIPLIERS = [1, 3, 8, 14, 22];
   const LEVEL_NAMES = ['空地', '木屋', '洋房', '别墅', '庄园'];
   const MAX_LEVEL = 4;
-  const JAIL_BAIL = 500;
+  const JAIL_BAIL = 1000;
   const GO_BONUS = 2000;
   const AUCTION_MIN = 100;
   const AUCTION_STEP = 100;
   const UTILITY_INCOME = 300;
-  const BANK_RESERVE = 1000000;
+  const BANK_RESERVE = 250000;
   const BANK_MAX_LOAN = 100000;
   const BANK_MIN_LOAN = 500;
   const BANK_STEP = 100;
@@ -371,7 +371,7 @@
     BANK_RESERVE,
     BANK_RESERVE_MIN: 50000,
     BANK_RESERVE_MAX: 2000000,
-    BANK_RESERVE_STEP: 10000,
+    BANK_RESERVE_STEP: 5000,
     BANK_MAX_LOAN,
     BANK_MIN_LOAN,
     BANK_STEP,

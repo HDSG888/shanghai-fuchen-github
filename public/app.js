@@ -89,7 +89,8 @@
     motionLayer: null,
     hiddenTokens: new Set(),
     cardRevealId: null,
-    cardPendingId: null
+    cardPendingId: null,
+    sliderGeo: {}
   };
 
   let eventSource = null;
@@ -486,6 +487,10 @@
       tone(250, 0.04, 'square', 0.018, 0.02);
       tone(320, 0.04, 'square', 0.016, 0.09);
       tone(210, 0.05, 'square', 0.018, 0.17);
+    } else if (name === 'diceLand') {
+      noise(0.09, 0.026, 0, 'bandpass', 620);
+      tone(145, 0.055, 'triangle', 0.02);
+      tone(92, 0.07, 'sine', 0.016, 0.02);
     } else if (name === 'step') {
       tone(520, 0.022, 'sine', 0.006);
       tone(780, 0.018, 'triangle', 0.003, 0.008);
@@ -941,31 +946,20 @@
 
     if (next.game && next.game.lastRollSeq !== (prev && prev.game ? prev.game.lastRollSeq : 0)) {
       ui.rolling = true;
-      ui.rollFaces = [
-        1 + Math.floor(Math.random() * 6),
-        1 + Math.floor(Math.random() * 6)
-      ];
+      ui.rollFaces = [1 + Math.floor(Math.random() * 6), 1 + Math.floor(Math.random() * 6)];
       clearTimeout(ui.rollingTimer);
       clearInterval(ui.rollInterval);
-      ui.rollInterval = setInterval(() => {
-        ui.rollFaces = [
-          1 + Math.floor(Math.random() * 6),
-          1 + Math.floor(Math.random() * 6)
-        ];
-        const diceEls = $$('#board .center-dice .die');
-        if (diceEls.length === 2) {
-          diceEls[0].innerHTML = pips(ui.rollFaces[0]);
-          diceEls[1].innerHTML = pips(ui.rollFaces[1]);
-        } else if (ui.state) {
-          renderBoardArea();
-        }
-      }, 85);
+      ui.rollInterval = null;
       ui.rollingTimer = setTimeout(() => {
         ui.rolling = false;
-        clearInterval(ui.rollInterval);
-        ui.rollInterval = null;
-        if (ui.state) renderBoardArea();
-      }, 520);
+        if (ui.state) {
+          $$('#board .center-dice .die').forEach((die) => {
+            die.classList.remove('rolling');
+            die.classList.add('landed');
+          });
+        }
+        sfx('diceLand');
+      }, 620);
       sfx('dice');
     }
 
@@ -1004,7 +998,7 @@
           console.error(err);
           finishMotion();
         }
-      }, ui.rolling ? 700 : 40);
+      }, ui.rolling ? 880 : 40);
     }
   }
 
@@ -1233,6 +1227,57 @@
     }
   }
 
+  function syncCapsuleSliders() {
+    $$('[data-slider]').forEach((container) => {
+      const key = container.dataset.sliderKey;
+      if (!key) return;
+      const buttons = Array.from(container.children).filter((child) => child.matches('button'));
+      const active = buttons.find((button) => button.classList.contains('active'));
+      const thumb = container.querySelector('.capsule-thumb');
+      if (!active || !thumb) return;
+      const containerWidth = Math.max(1, container.clientWidth);
+      const containerHeight = Math.max(1, container.clientHeight);
+      const cRect = container.getBoundingClientRect();
+      const bRect = active.getBoundingClientRect();
+      const target = {
+        left: bRect.left - cRect.left - container.clientLeft,
+        top: bRect.top - cRect.top - container.clientTop,
+        width: bRect.width,
+        height: bRect.height,
+        leftRatio: (bRect.left - cRect.left - container.clientLeft) / containerWidth,
+        topRatio: (bRect.top - cRect.top - container.clientTop) / containerHeight,
+        widthRatio: bRect.width / containerWidth,
+        heightRatio: bRect.height / containerHeight,
+        active: active.dataset.tab || active.dataset.value || active.textContent.trim()
+      };
+      const prev = ui.sliderGeo[key];
+      const apply = (left, top, width, height) => {
+        thumb.style.transform = `translate3d(${Math.round(left)}px, ${Math.round(top)}px, 0)`;
+        thumb.style.width = `${Math.round(width)}px`;
+        thumb.style.height = `${Math.round(height)}px`;
+      };
+      if (prev && prev.active !== target.active) {
+        thumb.style.transition = 'none';
+        apply(prev.leftRatio * containerWidth, prev.topRatio * containerHeight, prev.widthRatio * containerWidth, prev.heightRatio * containerHeight);
+        void thumb.offsetWidth;
+        thumb.style.transition = '';
+        requestAnimationFrame(() => apply(target.left, target.top, target.width, target.height));
+      } else {
+        thumb.style.transition = 'none';
+        apply(target.left, target.top, target.width, target.height);
+        void thumb.offsetWidth;
+        thumb.style.transition = '';
+      }
+      ui.sliderGeo[key] = {
+        leftRatio: target.leftRatio,
+        topRatio: target.topRatio,
+        widthRatio: target.widthRatio,
+        heightRatio: target.heightRatio,
+        active: target.active
+      };
+    });
+  }
+
   function renderBoardArea() {
     if (!ui.state || ui.state.phase === 'lobby') return;
     renderBoard();
@@ -1360,7 +1405,8 @@
 
     const settings = s.settings;
     const settingOptions = (key, options, current, labels, disabled) => `
-      <div class="seg ${options.length === 3 ? 'triple' : options.length === 4 ? 'quad' : ''}">
+      <div class="seg ${options.length === 3 ? 'triple' : options.length === 4 ? 'quad' : ''}" data-slider data-slider-key="setting:${esc(key)}">
+        <span class="capsule-thumb" aria-hidden="true"></span>
         ${options.map((value, i) => `
           <button type="button" class="${String(current) === String(value) ? 'active' : ''}" ${disabled ? 'disabled' : ''}
             data-act="setting" data-key="${esc(key)}" data-value="${esc(value)}">${esc(labels[i])}</button>`).join('')}
@@ -1417,6 +1463,11 @@
           ${settingOptions('turnSeconds', [0, 45, 60, 90], settings.turnSeconds, ['不限时', '45 秒', '60 秒', '90 秒'], false)}
         </div>
         <div class="settings-row">
+          <label>入狱停留回合 <span class="setting-range">双骰或服满刑期免费出狱；提前保释 ¥1,000</span></label>
+          ${settingOptions('jailRounds', [1, 2, 3], settings.jailRounds, ['1 回合（推荐）', '2 回合', '3 回合'], false)}
+          <p class="setting-hint">入狱当回合结束；之后每个自己的回合可选择提前保释，或掷骰尝试双骰 / 服满刑期免费出狱。</p>
+        </div>
+        <div class="settings-row">
           <label>胜利条件</label>
           ${settingOptions('winMode', ['survival', 'rounds'], settings.winMode, ['最后存活', '限定轮次'], false)}
         </div>
@@ -1431,6 +1482,7 @@
         <div class="settings-row"><label>初始资金</label><div class="lobby-static">${money(settings.startingCash)}</div></div>
         <div class="settings-row"><label>建造规则</label><div class="lobby-static">${settings.buildRule === 'balanced' ? '均衡建造' : '落地建造（推荐）'}</div></div>
         <div class="settings-row"><label>每回合限时</label><div class="lobby-static">${settings.turnSeconds ? `${settings.turnSeconds} 秒` : '不限时'}</div></div>
+        <div class="settings-row"><label>入狱停留回合</label><div class="lobby-static">${settings.jailRounds || 1} 回合</div></div>
         ${bankRow}
         <div class="settings-row"><label>胜利条件</label><div class="lobby-static">${settings.winMode === 'rounds' ? `限定 ${settings.roundLimit} 轮，资产最高者胜` : '最后未破产者获胜'}</div></div>
       `;
@@ -1482,6 +1534,7 @@
           </section>
         </aside>
       </div>`;
+    syncCapsuleSliders();
   }
 
   /* ------------------------------------------------------------------ */
@@ -1651,7 +1704,7 @@
   function tileContent(tile, prop, owner) {
     if (tile.type === 'property' || tile.type === 'station' || tile.type === 'utility') {
       const icon = tile.type === 'station' ? '站' : tile.type === 'utility' ? (tile.name.includes('电') ? '电' : '水') : '';
-      const longName = Array.from(tile.name).length >= 5 ? ' long' : '';
+      const longName = Array.from(tile.name).length >= 4 ? ' long' : '';
       return `
         <div class="tile-body">
           ${icon ? `<span class="tile-icon">${icon}</span>` : ''}
@@ -1709,8 +1762,27 @@
     return Array.from({ length: 9 }).map((_, i) => `<i class="pip" style="${active.includes(i + 1) ? '' : 'visibility:hidden'}"></i>`).join('');
   }
 
+  function dieOrientation(value) {
+    const map = {
+      1: { rx: 0, ry: 0, rot: -3 },
+      2: { rx: -90, ry: 0, rot: -1 },
+      3: { rx: 0, ry: -90, rot: 2 },
+      4: { rx: 0, ry: 90, rot: -2 },
+      5: { rx: 90, ry: 0, rot: 1 },
+      6: { rx: 0, ry: 180, rot: 3 }
+    };
+    return map[value] || { rx: 0, ry: 0, rot: 0 };
+  }
+
   function dieHTML(value) {
-    return `<span class="die ${value ? '' : 'die-empty'} ${ui.rolling ? 'rolling' : ''}">${value ? pips(value) : ''}</span>`;
+    const faces = [
+      ['front', 1], ['back', 6], ['right', 3], ['left', 4], ['top', 2], ['bottom', 5]
+    ];
+    const ori = dieOrientation(value);
+    const cube = value
+      ? `<span class="die-cube">${faces.map(([side, faceValue]) => `<span class="die-face die-face-${side}" data-value="${faceValue}">${pips(faceValue)}</span>`).join('')}</span>`
+      : '<span class="die-cube"></span>';
+    return `<span class="die ${value ? '' : 'die-empty'} ${ui.rolling ? 'rolling' : ''}" style="--rx:${ori.rx}deg;--ry:${ori.ry}deg;--rot:${ori.rot}deg" aria-label="${value || ''}">${cube}</span>`;
   }
 
   function centerHTML() {
@@ -1720,7 +1792,7 @@
     const cp = currentPlayer();
     const winner = g.winnerId ? playerById(g.winnerId) : null;
     const displayPlayer = g.phase === 'ended' ? (winner || cp) : cp;
-    const dice = ui.rolling ? ui.rollFaces : (g.turn.hasRolled ? g.turn.dice : [0, 0]);
+    const dice = g.turn.hasRolled ? g.turn.dice : [0, 0];
     const last = g.log[g.log.length - 1];
     const chips = `
       <div class="center-chips">
@@ -1743,9 +1815,14 @@
     } else if (myTurn) {
       if (g.phase === 'purchase' && g.pending) {
         const tile = BOARD[g.pending.tileIndex];
+        const funding = purchaseFundingInfo(tile, me(), g);
         actionKicker = 'MAKE A DEAL';
         actionText = `是否买下 <strong>${esc(tile.name)}</strong>？地价 ${money(tile.price)}，当前现金 ${money(me().cash)}。`;
-        buttons.push(`<button class="btn btn-primary" type="button" data-act="buy" ${me().cash < tile.price ? 'disabled' : ''}>买下 ${money(tile.price)}</button>`);
+        if (funding.options.length) {
+          buttons.push(`<button class="btn btn-primary" type="button" data-act="buy" data-funding="${funding.options[0].mode}">${funding.options[0].label} <b>${funding.options[0].amountText}</b></button>`);
+        } else {
+          buttons.push(`<button class="btn btn-primary" type="button" data-act="buy" disabled>购买 ${money(tile.price)}</button>`);
+        }
         buttons.push('<button class="btn btn-ghost" type="button" data-act="decline">放弃并拍卖</button>');
       } else if (g.phase === 'upgrade' && g.pending) {
         const tile = BOARD[g.pending.tileIndex];
@@ -1786,10 +1863,11 @@
           : '拍卖进行中。';
       } else if (g.phase === 'awaitRoll') {
         if (cp.inJail) {
+          const jailRounds = Math.max(1, Number(g.settings.jailRounds) || 1);
           actionKicker = 'IN JAIL';
-          actionText = `你在监狱中。可以尝试掷出双骰，或支付保释金离开。${cp.getOutCards ? `你还有 ${cp.getOutCards} 张出狱卡。` : ''}`;
+          actionText = `你在监狱中（已服 ${Math.min(cp.jailTurns || 0, jailRounds)}/${jailRounds} 回合）。掷出双骰或服满刑期可以免费出狱；想现在离开可支付 ${money(JAIL_BAIL)} 提前保释。${cp.getOutCards ? `你还有 ${cp.getOutCards} 张出狱卡。` : ''}`;
           buttons.push('<button class="btn btn-primary" type="button" data-act="roll">掷骰出狱</button>');
-          buttons.push(`<button class="btn btn-ghost" type="button" data-act="payJail" ${cp.cash < JAIL_BAIL ? 'disabled' : ''}>保释 ${money(JAIL_BAIL)}</button>`);
+          buttons.push(`<button class="btn btn-ghost" type="button" data-act="payJail" ${cp.cash < JAIL_BAIL ? 'disabled' : ''}>提前保释 ${money(JAIL_BAIL)}</button>`);
           if (cp.getOutCards > 0) buttons.push('<button class="btn btn-ghost" type="button" data-act="useJailCard">使用出狱卡</button>');
         } else if (g.turn.hasRolled) {
           actionKicker = 'DOUBLE BONUS';
@@ -1962,6 +2040,7 @@
     const g = s.game;
     const cp = currentPlayer();
     const meP = me();
+    const jailRounds = Math.max(1, Number(g.settings.jailRounds) || 1);
     const oldLog = $('[data-log-body]');
     const logAtBottom = oldLog ? oldLog.scrollHeight - oldLog.scrollTop - oldLog.clientHeight < 40 : true;
     const incomingTrade = g.trade && g.trade.toId === ui.meId;
@@ -1975,7 +2054,7 @@
       const location = p.bankrupt
         ? '已出局'
         : p.inJail
-          ? '在监狱中'
+          ? `在监狱中 ${Math.min(p.jailTurns || 0, jailRounds)}/${jailRounds}`
           : `在「${posTile ? posTile.name : '起点'}」`;
       return `
         <div class="player-row ${p.id === g.turn.playerId && g.phase !== 'ended' ? 'current' : ''} ${p.bankrupt ? 'bankrupt' : ''}"
@@ -2009,8 +2088,9 @@
     const myDue = meP ? (meP.endTurnDue || 0) : 0;
     const myCover = meP ? meP.cash + (meP.deposit || 0) : 0;
     const dueTone = myDue <= 0 ? 'clear' : myCover >= myDue ? 'safe' : meP.cash >= myDue ? 'warn' : 'danger';
+    const myArrearsRisk = Boolean(meP) && ((meP.arrears || 0) > 0 || (myDue > 0 && myCover < myDue));
     const dueCapsule = `
-      <button class="due-capsule ${dueTone}" type="button" data-act="dueBreakdown" title="查看所有玩家回合末待付明细">
+      <button class="due-capsule ${dueTone} ${myArrearsRisk ? 'danger-pulse' : ''}" type="button" data-act="dueBreakdown" title="查看所有玩家回合末待付明细">
         <span class="due-capsule-icon">¥</span>
         <span class="due-capsule-main">
           <span>回合末待付</span>
@@ -2035,7 +2115,8 @@
       </section>
       ${dueCapsule}
       <section class="panel side-tabs">
-        <div class="tabs-head">
+        <div class="tabs-head" data-slider data-slider-key="sidebar-tabs">
+          <span class="capsule-thumb" aria-hidden="true"></span>
           <button class="tab-btn ${ui.tab === 'log' ? 'active' : ''}" type="button" data-act="tab" data-tab="log">动态</button>
           <button class="tab-btn ${ui.tab === 'trade' ? 'active' : ''}" type="button" data-act="tab" data-tab="trade">交易${tradeBadge}</button>
           <button class="tab-btn ${ui.tab === 'assets' ? 'active' : ''}" type="button" data-act="tab" data-tab="assets">资产</button>
@@ -2052,6 +2133,7 @@
     }
     void meP;
     void cp;
+    syncCapsuleSliders();
   }
 
   function renderLogTab() {
@@ -2530,6 +2612,53 @@
     }).join('');
   }
 
+  function purchaseFundingInfo(tile, p, g) {
+    const cash = p ? p.cash : 0;
+    const shortfall = Math.max(0, tile.price - cash);
+    const info = { shortfall, options: [] };
+    if (shortfall <= 0) {
+      info.options.push({ mode: 'cash', label: '购买', amountText: money(tile.price), detail: '' });
+      return info;
+    }
+    const deposit = p ? (p.deposit || 0) : 0;
+    const liquidity = Math.max(0, Number(g.bank && g.bank.liquidity) || 0);
+    const loanAmount = Math.max(BANK_MIN_LOAN, Math.ceil(shortfall / BANK_STEP) * BANK_STEP);
+    if (deposit >= shortfall && liquidity >= shortfall) {
+      info.options.push({
+        mode: 'deposit',
+        label: '从存款补足并买下',
+        amountText: money(shortfall),
+        detail: `取款 ${money(shortfall)} · 存款余额 ${money(deposit - shortfall)}`
+      });
+    }
+    if ((p.arrears || 0) === 0 && (p.borrowable || 0) >= loanAmount) {
+      info.options.push({
+        mode: 'loan',
+        label: '借款补足并买下',
+        amountText: money(loanAmount),
+        detail: `借款 ${money(loanAmount)}`
+      });
+    }
+    if (deposit > 0 && !info.options.some((option) => option.mode === 'deposit')) {
+      const depositUse = Math.min(deposit, shortfall, liquidity);
+      const remaining = shortfall - depositUse;
+      const available = Math.min(
+        p.borrowable || 0,
+        Math.floor(Math.max(0, liquidity - depositUse) / BANK_STEP) * BANK_STEP
+      );
+      const mixedLoan = Math.max(BANK_MIN_LOAN, Math.ceil(remaining / BANK_STEP) * BANK_STEP);
+      if (depositUse > 0 && remaining > 0 && (p.arrears || 0) === 0 && mixedLoan <= available) {
+        info.options.push({
+          mode: 'mixed',
+          label: '存款+贷款补足并买下',
+          amountText: money(shortfall),
+          detail: `取款 ${money(depositUse)} · 借款 ${money(mixedLoan)}`
+        });
+      }
+    }
+    return info;
+  }
+
   function purchaseModal() {
     const s = ui.state;
     const g = s.game;
@@ -2537,6 +2666,12 @@
     const tile = BOARD[pending.tileIndex];
     const cash = me().cash;
     const canBuy = cash >= tile.price;
+    const funding = purchaseFundingInfo(tile, me(), g);
+    const fundingRows = funding.options.map((option) => `
+      <div class="purchase-funding-row">
+        <b>${option.label}</b>
+        <span class="purchase-funding-terms"><em>${option.amountText}</em>${option.detail ? ` · <span>${option.detail}</span>` : ''}</span>
+      </div>`).join('');
     return modalShell({
       eyebrow: 'LANDED · MAKE A DEAL',
       title: '买下这块地吗？',
@@ -2546,13 +2681,20 @@
         ${deedBanner(tile, g.properties[tile.i], null, false)}
         <div class="money-row" style="margin-top:14px">
           <div><div class="label">你的现金</div><div class="value ${canBuy ? '' : 'danger'}">${money(cash)}</div></div>
-          <div style="text-align:right"><div class="label">成交后余额</div><div class="value ${canBuy ? '' : 'danger'}">${money(cash - tile.price)}</div></div>
+          <div style="text-align:right"><div class="label">${canBuy ? '成交后余额' : '还差现金'}</div><div class="value ${canBuy ? '' : 'danger'}">${money(canBuy ? cash - tile.price : funding.shortfall)}</div></div>
         </div>
-        ${canBuy ? '<p class="modal-note">买下后，其他玩家落在该格需要支付租金；再次回到这里即可加盖，集齐同色街区后空地租金翻倍。</p>' : '<p class="modal-note" style="color:#a44738">现金不足，无法购买。放弃后该地产将进入拍卖，所有玩家均可竞拍。</p>'}
+        ${canBuy
+          ? '<p class="modal-note">买下后，其他玩家落在该格需要支付租金；再次回到这里即可加盖，集齐同色街区后空地租金翻倍。</p>'
+          : funding.options.length
+            ? `<p class="modal-note">现金不足，可以用以下方式补足并买下；需要你明确选择一种方式。</p><div class="purchase-funding-list">${fundingRows}</div>`
+            : '<p class="modal-note" style="color:#a44738">现金、存款与可用贷款额度都不足以补足。放弃后该地产将进入拍卖，所有玩家均可竞拍。</p>'}
       `,
-      foot: `
-        <button class="btn btn-primary" type="button" data-act="buy" ${canBuy ? '' : 'disabled'}>购买 ${money(tile.price)}</button>
-        <button class="btn btn-ghost" type="button" data-act="decline">放弃并拍卖</button>`
+      foot: canBuy
+        ? `<button class="btn btn-primary" type="button" data-act="buy" data-funding="cash">购买 ${money(tile.price)}</button>
+           <button class="btn btn-ghost" type="button" data-act="decline">放弃并拍卖</button>`
+        : `${funding.options.map((option) => `<button class="btn ${option.mode === 'loan' ? 'btn-ghost' : 'btn-primary'}" type="button" data-act="buy" data-funding="${option.mode}">${option.label} <b>${option.amountText}</b></button>`).join('')}
+           ${funding.options.length ? '' : '<button class="btn btn-primary" type="button" disabled>现金不足</button>'}
+           <button class="btn btn-ghost" type="button" data-act="decline">放弃并拍卖</button>`
     });
   }
 
@@ -2709,9 +2851,7 @@
     const rows = owned.map((tile) => {
       const prop = g.properties[tile.i];
       if (prop.level > 0) {
-        const groupTiles = BOARD.filter((t) => t.group === tile.group);
-        const levels = groupTiles.map((t) => g.properties[t.i].level);
-        const canSell = prop.level === Math.max(...levels);
+        const canSell = true;
         const refund = Math.floor(D.getBuildCost(tile) / 2);
         return `
           <div class="asset-sell-row">
@@ -3098,7 +3238,7 @@
           </div>
         </div>
         <p class="modal-note">${modeMeta.hint}</p>
-        ${mode === 'borrow' ? `<div class="bank-warning">信用额度为净资产的 50%，保底 ¥60,000；同时受银行准备金 10% 与最高 ${money(bank.maxLoan || 100000)} 限制。阶梯利率 2% / 3% / 4.5%，利息在回合结束时从现金/存款扣，不足记欠息并按 5% 单利计罚。有贷款或欠息时仍可交易，但不能通过交易净转出资产。</div>` : ''}
+        ${mode === 'borrow' ? `<div class="bank-warning">信用额度为净资产的 50%，同时受银行准备金 10% 与最高 ${money(bank.maxLoan || 100000)} 限制。阶梯利率 2% / 3% / 4.5%，利息在回合结束时从现金/存款扣，不足记欠息并按 5% 单利计罚。有贷款或欠息时仍可交易，但不能通过交易净转出资产。</div>` : ''}
         ${mode === 'deposit' ? '<div class="bank-warning">存款利息每轮结算一次；存款会计入总资产，但不会立即产生现金。</div>' : ''}
       `,
       foot: `
@@ -3389,12 +3529,12 @@
         <div class="help-sections">
           <section class="help-section"><h4><i>01</i> Turns & movement</h4>
             <p>Roll two dice on the host's 40 / 48 / 58 tile board. Doubles grant another action; three doubles send you to jail. Passing or landing on Start pays <b>¥2,000</b>.</p>
-            <p>In jail, pay <b>¥500</b>, use a release card, or roll doubles. The host can set a 45 / 60 / 90 second turn timer; timeouts skip the turn or use the default choice.</p>
+            <p>In jail, the host's sentence is 1 / 2 / 3 turns (recommended 1). Each jail turn you may pay <b>¥1,000</b> for early release, use a release card, or roll doubles to leave free; serving the full sentence also releases you free, with no bail. The host can set a 45 / 60 / 90 second turn timer; timeouts skip the turn or use the default choice.</p>
           </section>
           <section class="help-section"><h4><i>02</i> Property & rent</h4>
-            <p>Land on an unowned property to buy it, or decline to trigger a public auction. Build by landing on your own property again or from its deed. The four levels are Cabin → House → Villa → Manor.</p>
+            <p>Land on an unowned property to buy it, or decline to trigger a public auction. If cash is short, you can top up from savings or borrow the shortfall (chosen explicitly) to complete the purchase. Build by landing on your own property again or from its deed. The four levels are Cabin → House → Villa → Manor.</p>
             <p>The host chooses the build rule before the game. <b>Landing build (recommended):</b> landing on your upgradable property lets you raise it by 1–2 levels; if no landing upgrade was triggered this turn, you may manually raise any one property by 1 level at the end of the turn, with no group-even requirement. <b>Balanced build:</b> manual building is allowed, but a group must be built from its lowest level. A complete, unmortgaged color group doubles vacant-land rent.</p>
-            <ul><li>Rent rises with every building level.</li><li>Mortgage for 50% of land value; redeem for 10% interest; mortgaged property collects no rent and cannot be built on.</li><li>Selling a building refunds half its cost; the mortgaged property itself must have no buildings.</li></ul>
+            <ul><li>Rent rises with every building level.</li><li>Mortgage for 50% of land value; redeem for 10% interest; mortgaged property collects no rent and cannot be built on.</li><li>Selling a building refunds half its cost regardless of other properties' levels in the group; the mortgaged property itself must have no buildings.</li></ul>
             <p><b>Why mortgage is sometimes unavailable:</b> it must be your property, station or utility; it must not already be mortgaged; the mortgaged property itself must have no buildings; and you must be in a normal action phase or debt settlement. Auctions, purchases, cards and pending rent block it. A property in a pending trade also cannot be mortgaged. Buildings on other properties in the same group do not block it.</p>
           </section>
           <section class="help-section"><h4><i>03</i> Auction & trade</h4>
@@ -3403,7 +3543,7 @@
           </section>
           <section class="help-section"><h4><i>04</i> City Bank</h4>
             <p>Deposit rates float with total deposits. Loan rates are tiered by outstanding principal: <b>2% up to 20k, 3% for 20–50k, 4.5% above 50k</b> per round. Interest is settled at the end of the turn from cash, then savings; any shortfall becomes arrears and is charged 5% simple interest. Principal is never force-settled and interest is not added to principal.</p>
-            <p>Borrowing is capped by net worth, 10% of the bank reserve, and ¥100,000. While you have a loan, you cannot transfer cash to another player through a trade. The bank-owned assets list shows recovered properties; land on one to buy it and rebuild.</p>
+            <p>Borrowing is capped by net worth, 10% of the bank reserve, and ¥100,000; with the recommended reserves the effective ceiling is about ¥17,500 / ¥20,000 / ¥25,000 for small / medium / large boards. A loan or arrears does not block trading, but you cannot net-transfer assets out. The bank-owned assets list shows recovered properties; land on one to buy it and rebuild.</p>
           </section>
           <section class="help-section"><h4><i>05</i> Chance, Fate & special tiles</h4>
             <p>Chance and Fate cards include cash, movement, repairs, dividends, release cards and jail. City and luxury taxes feed the Free Parking pot. Utilities also pay their owner <b>¥300 per property per round</b>.</p>
@@ -3413,7 +3553,7 @@
             <p><b>Survival:</b> last non-bankrupt player wins. <b>Round limit:</b> after 20 / 30 / 50 / 80 rounds, highest net worth wins. Net worth = cash + savings + property + buildings − principal − arrears. If the winner's net worth is negative after settlement, <b>the bank wins</b>.</p>
           </section>
         </div>
-        <div class="help-facts"><span>Start +¥2,000</span><span>Bail ¥500</span><span>Turns 45 / 60 / 90s</span><span>Bank 50k–2M</span><span>Surrender / close 2s confirm</span><span>High contrast</span></div>
+        <div class="help-facts"><span>Start +¥2,000</span><span>Early bail ¥1,000</span><span>Turns 45 / 60 / 90s</span><span>Bank 50k–2M</span><span>Surrender / close 2s confirm</span><span>High contrast</span></div>
         <p class="trade-note" style="margin-top:12px">Board city names remain in Chinese to respect local culture. Server logs and error messages remain in Chinese. Your language choice is local to this browser.</p>`,
       foot: '<button class="btn btn-primary" type="button" data-act="closeModal">Start playing</button>'
     });
@@ -3430,12 +3570,12 @@
         <div class="help-sections">
           <section class="help-section"><h4><i>01</i> Ходы и движение</h4>
             <p>Бросайте два кубика на доске хозяина на 40 / 48 / 58 клеток. Дубль даёт дополнительный ход; три дубля отправляют в тюрьму. Проход или остановка на Старте приносит <b>¥2,000</b>.</p>
-            <p>В тюрьме заплатите <b>¥500</b>, используйте карту освобождения или выбросьте дубль. Хозяин может задать лимит хода 45 / 60 / 90 секунд; по таймауту ход пропускается или выбирается вариант по умолчанию.</p>
+            <p>Срок в тюрьме задаёт хозяин: 1 / 2 / 3 хода (рекомендуется 1). В каждый свой тюремный ход можно заплатить <b>¥1,000</b> за досрочное освобождение, использовать карту освобождения или выбросить дубль и выйти бесплатно; полный срок также освобождает бесплатно. Хозяин может задать лимит хода 45 / 60 / 90 секунд; по таймауту ход пропускается или выбирается вариант по умолчанию.</p>
           </section>
           <section class="help-section"><h4><i>02</i> Недвижимость и аренда</h4>
-            <p>Остановитесь на свободном объекте, чтобы купить его, или откажитесь — тогда начнётся аукцион. Стройте, снова попадая на свою недвижимость, или через документ. Уровни: хижина → дом → вилла → поместье.</p>
+            <p>Остановитесь на свободном объекте, чтобы купить его, или откажитесь — тогда начнётся аукцион. Если наличных не хватает, можно явно выбрать доплату из вклада или кредит на недостающую сумму. Стройте, снова попадая на свою недвижимость, или через документ. Уровни: хижина → дом → вилла → поместье.</p>
             <p>Правило стройки выбирает хозяин. <b>Стройка по остановке (рекомендуется):</b> на своей улучшаемой недвижимости можно поднять 1–2 уровня; если за ход такая остановка не сработала, в конце хода можно вручную поднять один объект на 1 уровень без требования равномерности. <b>Равномерная стройка:</b> ручная стройка разрешена, но группа строится с низшего уровня. Полная группа без залога удваивает аренду пустой земли.</p>
-            <ul><li>Аренда растёт с каждым уровнем.</li><li>Залог даёт 50% стоимости земли; выкуп — с 10% процентом; заложенный объект не приносит аренду и не застраивается.</li><li>Продажа постройки возвращает половину стоимости; у закладываемого объекта не должно быть построек.</li></ul>
+            <ul><li>Аренда растёт с каждым уровнем.</li><li>Залог даёт 50% стоимости земли; выкуп — с 10% процентом; заложенный объект не приносит аренду и не застраивается.</li><li>Продажа постройки возвращает половину стоимости независимо от уровней других объектов группы; у закладываемого объекта не должно быть построек.</li></ul>
             <p><b>Почему залог иногда недоступен:</b> объект должен принадлежать вам, не быть заложенным, у него самого не должно быть построек, и должен идти обычный ход или стадия долга. Аукцион, покупка, карта и ожидание аренды блокируют залог. Объект в ожидающей сделке тоже нельзя заложить. Постройки на других объектах группы не мешают.</p>
           </section>
           <section class="help-section"><h4><i>03</i> Аукцион и сделки</h4>
@@ -3444,7 +3584,7 @@
           </section>
           <section class="help-section"><h4><i>04</i> Городской банк</h4>
             <p>Ставка по вкладам зависит от суммы вкладов. Кредит считается ступенями: <b>2% до 20 тыс., 3% на 20–50 тыс., 4,5% свыше 50 тыс.</b> за раунд. Проценты списываются в конце хода с наличных, затем с вклада; недостаток становится задолженностью с 5% простых. Основной долг не взыскивается принудительно, проценты не добавляются к нему.</p>
-            <p>Кредит ограничен капиталом, 10% резерва банка и ¥100,000. При наличии кредита нельзя передавать наличные другому игроку через сделку. В списке активов банка видны изъятые объекты; остановитесь на них, чтобы купить и застроить заново.</p>
+            <p>Кредит ограничен капиталом, 10% резерва банка и ¥100,000; при рекомендуемом резерве фактический предел — около ¥17,500 / ¥20,000 / ¥25,000 для малой / средней / большой доски. Кредит или задолженность не блокируют сделки, но активы нельзя выводить с чистым убытком. В списке активов банка видны изъятые объекты; остановитесь на них, чтобы купить и застроить заново.</p>
           </section>
           <section class="help-section"><h4><i>05</i> Шанс, Судьба и особые клетки</h4>
             <p>Карты Шанса и Судьбы дают деньги, перемещение, ремонт, дивиденды, освобождение и тюрьму. Городской налог и налог на роскошь пополняют банк Бесплатной парковки. Коммунальные предприятия приносят владельцу <b>¥300 за объект за раунд</b>.</p>
@@ -3454,7 +3594,7 @@
             <p><b>Выживание:</b> побеждает последний небанкрот. <b>Лимит раундов:</b> после 20 / 30 / 50 / 80 раундов побеждает наибольший капитал. Капитал = наличные + вклады + недвижимость + постройки − основной долг − задолженность. Если после расчёта капитал победителя отрицателен, <b>побеждает банк</b>.</p>
           </section>
         </div>
-        <div class="help-facts"><span>Старт +¥2,000</span><span>Залог ¥500</span><span>Ход 45 / 60 / 90с</span><span>Банк 50 тыс.–2 млн</span><span>Сдаться / закрыть — 2с</span><span>Высокий контраст</span></div>
+        <div class="help-facts"><span>Старт +¥2,000</span><span>Досрочный залог ¥1,000</span><span>Ход 45 / 60 / 90с</span><span>Банк 50 тыс.–2 млн</span><span>Сдаться / закрыть — 2с</span><span>Высокий контраст</span></div>
         <p class="trade-note" style="margin-top:12px">Названия городов на доске остаются на китайском в знак уважения к культуре. Журнал сервера и ошибки остаются на китайском. Выбор языка хранится только в этом браузере.</p>`,
       foot: '<button class="btn btn-primary" type="button" data-act="closeModal">Начать игру</button>'
     });
@@ -3479,17 +3619,17 @@
           <section class="help-section">
             <h4><i>01</i> 回合与移动</h4>
             <p>每回合掷两枚骰子沿房主选择的 40 / 48 / 58 格棋盘前进。双骰可再行动一次；连续三次双骰直接入狱。经过或停留起点领取 <b>¥2,000</b>，经过车站/公用事业不触发购买。</p>
-            <p>监狱中可支付 <b>¥500</b> 保释、使用出狱卡，或掷出双骰出狱；三次失败后强制缴纳保释金并结束回合。房主可设置每回合 <b>45 / 60 / 90 秒</b>限时或“不限时”；超时会自动跳过回合或执行默认选择，避免联机卡桌。</p>
+            <p>监狱刑期由房主开局前选择 <b>1 / 2 / 3 回合</b>（推荐 1 回合）。入狱当回合结束；之后每个自己的回合可以支付 <b>¥1,000</b> 提前保释、使用出狱卡，或掷出双骰免费出狱；服满刑期同样免费出狱，不再强制缴纳保释金。房主可设置每回合 <b>45 / 60 / 90 秒</b>限时或“不限时”；超时会自动跳过回合或执行默认选择，避免联机卡桌。</p>
           </section>
           <section class="help-section">
             <h4><i>02</i> 地产、加盖与租金</h4>
             <p>棋盘分三档：小棋盘 40 格 / 28 城 / 机会与命运各 1（最多 5 人），中棋盘 48 格 / 32 城 / 各 2（最多 5 人），大棋盘 58 格 / 40 城 / 各 3（最多 6 人）。大棋盘包含「江南」「西域」「岭南」「中原」「西南」全部城市组。落在无主地产上可以购买，或放弃并触发公开拍卖。</p>
-            <p>购买后，<b>再次落到自己的地产</b>会弹出加盖选项；也可以点击地契手动加盖。每处地产最高四级：木屋 → 洋房 → 别墅 → 庄园。购买土地、拍卖成交和建造费用都会进入银行资金池。</p>
+            <p>购买时如果现金不足，可以明确选择从存款补足或向银行借款补足；两种资金方式都不会自动扣取。购买后，<b>再次落到自己的地产</b>会弹出加盖选项；也可以点击地契手动加盖。每处地产最高四级：木屋 → 洋房 → 别墅 → 庄园。购买土地、拍卖成交和建造费用都会进入银行资金池。</p>
             <p>建造规则由房主开局前选择：<b>落地建造（推荐）</b>为踩中自己的可升级地产时升 1–2 级；本回合没有触发落地升级时，回合末可手动任选一处升 1 级；不要求同组均衡。<b>均衡建造</b>允许手动升级，但同组必须从等级最低的一处开始。集齐同色街区且全部未抵押时，空地租金翻倍。</p>
             <ul>
               <li>租金随建筑等级提升，庄园的租金最高。</li>
               <li>抵押得地价 50% 现金，赎回支付 10% 利息；抵押期间不收租、不能加盖。</li>
-              <li>出售建筑返还一半建造费；被抵押的这块地本身不能有建筑。</li>
+              <li>出售建筑返还一半建造费，且不受同组其他地产等级限制；被抵押的这块地本身不能有建筑。</li>
             </ul>
             <p><b>为什么有时不能抵押：</b>只有自己的地产/车站/公用事业、尚未抵押、且这块地本身没有建筑时才能抵押；只能在正常行动阶段或债务处理阶段操作，拍卖、购买、卡牌、租金等待处理时不能抵押。正在交易邀请中的地产也不能抵押。同组其他地产有没有建筑不影响。</p>
           </section>
@@ -3501,7 +3641,7 @@
           <section class="help-section">
             <h4><i>04</i> 城市银行</h4>
             <p>银行提供存款、取款、贷款和还款。存款利率随存款总量浮动：存款越少，银行越愿意提高利率吸储。贷款按余额阶梯计息：<b>2 万以内 2%，2–5 万 3%，5 万以上 4.5%</b>。利息在回合结束时先扣现金、再扣存款；不足部分记为<b>欠息</b>，欠息按 <b>5%</b> 单利计罚，且不能再借新贷款。本金不会强制平账，也不会把利息滚入本金。</p>
-            <p>贷款额度为净资产的 50%，<b>保底 ¥60,000</b>，同时受银行准备金 10% 与最高 ¥100,000 限制。有贷款或欠息时仍可交易，但不能通过交易净转出资产，防止“套现后认输”。房主可在开局前把银行准备金设为 <b>¥50,000–¥2,000,000</b>；系统会按棋盘城市数量给出建议：小棋盘 70 万、中棋盘 80 万、大棋盘 100 万。购买土地、拍卖与建造费用进入银行。债务处理时可以向银行取款或借款自救。当前净资产最低、无欠息且未使用过救济贷的玩家，可申请一次 <b>2% / 轮、最高 ¥30,000</b> 的救济贷。</p>
+            <p>贷款额度为净资产的 50%，同时受银行准备金 10% 与最高 ¥100,000 限制；按推荐准备金，小 / 中 / 大棋盘开局最高可借约 <b>¥17,500 / ¥20,000 / ¥25,000</b>。有贷款或欠息时仍可交易，但不能通过交易净转出资产，防止“套现后认输”。房主可在开局前把银行准备金设为 <b>¥50,000–¥2,000,000</b>；系统会按棋盘城市数量给出建议：小棋盘 17.5 万、中棋盘 20 万、大棋盘 25 万。购买土地、拍卖与建造费用进入银行。债务处理时可以向银行取款或借款自救。当前净资产最低、无欠息且未使用过救济贷的玩家，可申请一次 <b>2% / 轮、最高 ¥30,000</b> 的救济贷。</p>
           </section>
           <section class="help-section">
             <h4><i>05</i> 机会、命运与特殊格</h4>
@@ -3516,9 +3656,9 @@
           </section>
         </div>
         <div class="help-facts">
-          <span>起点 +¥2,000</span><span>保释金 ¥500</span><span>回合 45 / 60 / 90 秒</span><span>银行 5 万–200 万</span><span>认输 / 关房 2 秒确认</span><span>高对比模式</span>
+          <span>起点 +¥2,000</span><span>提前保释 ¥1,000</span><span>回合 45 / 60 / 90 秒</span><span>银行 5 万–200 万</span><span>认输 / 关房 2 秒确认</span><span>高对比模式</span>
         </div>
-        <p class="trade-note" style="margin-top:12px">点击棋盘任意格子查看地契与租金表；点击玩家行查看其资产和当前位置。右上角 <b>⛶</b> 可进入专注棋盘模式，<b>◐</b> 可切换雾白石墨 / 午夜蓝金 / 暖沙石墨 / 东方纸本四套主题；主题只保存在你的浏览器，不影响其他玩家。</p>`,
+        <p class="trade-note" style="margin-top:12px">点击棋盘任意格子查看地契与租金表；点击玩家行查看其资产和当前位置。右上角 <b>⛶</b> 可进入专注棋盘模式，<b>◐</b> 可切换雾白石墨 / 午夜蓝金 / 暖沙石墨 / 东方纸本 / 松烟墨金五套主题；主题只保存在你的浏览器，不影响其他玩家。</p>`,
       foot: '<button class="btn btn-primary" type="button" data-act="closeModal">开始经营</button>'
     });
   }
@@ -3809,7 +3949,7 @@
     if (act === 'setting') {
       const key = el.dataset.key;
       let value = el.dataset.value;
-      if (['startingCash', 'roundLimit', 'turnSeconds'].includes(key)) value = Number(value);
+      if (['startingCash', 'roundLimit', 'turnSeconds', 'jailRounds'].includes(key)) value = Number(value);
       const s = ui.state;
       if (!s) return;
       if (key === 'boardSize' && value === 'large' && s.settings.boardSize !== 'large') {
@@ -3938,7 +4078,7 @@
       return;
     }
     if (act === 'buy') {
-      sendAction('game.buy');
+      sendAction('game.buy', { funding: el.dataset.funding || 'cash' });
       return;
     }
     if (act === 'decline') {

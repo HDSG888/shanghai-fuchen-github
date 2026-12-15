@@ -50,7 +50,7 @@ test('初始化 58 格棋盘与 2 位玩家', () => {
   assert.equal(D.BOARD.filter((tile) => tile.group === 'xinan').length, 3);
   assert.equal(D.BOARD.filter((tile) => tile.type === 'chance').length, 3);
   assert.equal(D.BOARD.filter((tile) => tile.type === 'fate').length, 3);
-  assert.equal(D.BANK_RESERVE, 1000000);
+  assert.equal(D.BANK_RESERVE, 250000);
   assert.equal(D.CHANCE_CARDS.find((c) => c.id === 'c10').effect.targetType, 'free');
   assert.equal(D.FATE_CARDS.find((c) => c.id === 'f12').effect.targetType, 'jail');
   game.players.forEach((p) => {
@@ -80,6 +80,9 @@ test('三种棋盘尺寸与对应银行准备金', () => {
     assert.equal(game.board.find((tile) => tile.type === 'jail').i, size === 'large' ? 16 : preset.side);
     assert.equal(game.board.find((tile) => tile.type === 'free').i, size === 'large' ? 29 : preset.side * 2);
   }
+  assert.equal(D.BOARD_PRESETS.small.bankReserve, 175000);
+  assert.equal(D.BOARD_PRESETS.medium.bankReserve, 200000);
+  assert.equal(D.BOARD_PRESETS.large.bankReserve, 250000);
 });
 
 test('棋盘人数上限：小/中 5 人，大 6 人', () => {
@@ -99,7 +102,7 @@ test('银行准备金限制在 5 万到 200 万', () => {
   const rounded = makeGame(2, { bankReserve: 123456 });
   assert.equal(low.bank.reserve, D.BANK_RESERVE_MIN);
   assert.equal(high.bank.reserve, D.BANK_RESERVE_MAX);
-  assert.equal(rounded.bank.reserve, 120000);
+  assert.equal(rounded.bank.reserve, 125000);
 });
 
 test('掷骰、买地与结束回合', () => {
@@ -114,6 +117,49 @@ test('掷骰、买地与结束回合', () => {
   assert.equal(game.phase, 'awaitEnd');
   perform(game, 'a', 'endTurn');
   assert.equal(game.turn.playerId, 'b');
+});
+
+test('买地现金不足时可以从存款补足', () => {
+  const game = makeGame(2);
+  player(game, 'a').cash = 100;
+  player(game, 'a').deposit = 5000;
+  perform(game, 'a', 'roll', {}, [1, 2]);
+  assert.equal(game.pending.type, 'purchase');
+  assert.equal(game.pending.tileIndex, 3);
+  perform(game, 'a', 'buy', { funding: 'deposit' });
+  assert.equal(game.properties[3].ownerId, 'a');
+  assert.equal(player(game, 'a').cash, 0);
+  assert.equal(player(game, 'a').deposit, 4400);
+  assert.equal(player(game, 'a').loan, 0);
+});
+
+test('买地现金不足时可以借款补足', () => {
+  const game = makeGame(2);
+  player(game, 'a').cash = 100;
+  perform(game, 'a', 'roll', {}, [1, 2]);
+  perform(game, 'a', 'buy', { funding: 'loan' });
+  assert.equal(game.properties[3].ownerId, 'a');
+  assert.equal(player(game, 'a').cash, 0);
+  assert.equal(player(game, 'a').loan, 600);
+  assert.equal(game.bank.reserve, 250000 + 700);
+});
+
+test('买地可以先用存款再借款补足；有欠息时不能新增借款', () => {
+  const game = makeGame(2);
+  player(game, 'a').cash = 100;
+  player(game, 'a').deposit = 300;
+  perform(game, 'a', 'roll', {}, [1, 2]);
+  perform(game, 'a', 'buy', { funding: 'mixed' });
+  assert.equal(game.properties[3].ownerId, 'a');
+  assert.equal(player(game, 'a').deposit, 0);
+  assert.equal(player(game, 'a').loan, 500);
+  assert.equal(player(game, 'a').cash, 200);
+
+  const blocked = makeGame(2);
+  player(blocked, 'a').cash = 100;
+  player(blocked, 'a').arrears = 100;
+  perform(blocked, 'a', 'roll', {}, [1, 2]);
+  assert.throws(() => perform(blocked, 'a', 'buy', { funding: 'loan' }), /欠息/);
 });
 
 test('经过起点领取奖金', () => {
@@ -184,6 +230,18 @@ test('建筑升级、均衡建造与抵押限制', () => {
   perform(game, 'a', 'redeem', { index: 1 });
   assert.equal(game.properties[1].mortgaged, false);
   assert.equal(player(game, 'a').cash, before + D.getMortgageValue(D.BOARD[1]) - D.getRedeemCost(D.BOARD[1]));
+});
+
+test('出售建筑不受同组其他地产等级限制', () => {
+  const game = makeGame(2);
+  game.properties[1].ownerId = 'a';
+  game.properties[1].level = 2;
+  game.properties[3].ownerId = 'a';
+  game.properties[3].level = 1;
+  const before = player(game, 'a').cash;
+  perform(game, 'a', 'sellHouse', { index: 3 });
+  assert.equal(game.properties[3].level, 0);
+  assert.equal(player(game, 'a').cash, before + Math.floor(Engine.getBuildCost(D.BOARD[3]) / 2));
 });
 
 test('落地建造：踩中自己的地可以一次升两级', () => {
@@ -266,7 +324,7 @@ test('银行：存款、贷款、还款与每轮利息', () => {
   assert.equal(player(game, 'b').cash, 15000);
   assert.equal(player(game, 'b').loan, 5000);
   assert.equal(Engine.bankLiquidity(game), D.BANK_RESERVE);
-  assert.equal(Engine.availableBorrow(game, player(game, 'b')), 55000);
+  assert.equal(Engine.availableBorrow(game, player(game, 'b')), 20000);
 
   perform(game, 'b', 'bankRepay', { amount: 1000 });
   assert.equal(player(game, 'b').loan, 4000);
@@ -290,9 +348,9 @@ test('银行：存款、贷款、还款与每轮利息', () => {
   );
 });
 
-test('贷款保底 6 万，并受银行准备金 10% 限制', () => {
+test('贷款上限受净资产与银行准备金 10% 限制', () => {
   const game = makeGame(2);
-  assert.equal(Engine.availableBorrow(game, player(game, 'a')), 60000);
+  assert.equal(Engine.availableBorrow(game, player(game, 'a')), 25000);
   const small = makeGame(2, { boardSize: 'small', bankReserve: 700000 });
   assert.equal(Engine.availableBorrow(small, player(small, 'a')), 60000);
   const bank = makeGame(2, { boardSize: 'large', bankReserve: 500000 });
@@ -725,7 +783,7 @@ test('认输：资产归银行，另两位玩家继续对局', () => {
   assert.equal(game.turn.playerId, 'a');
 });
 
-test('免费出狱卡与监狱三次尝试', () => {
+test('免费出狱卡、双骰与刑满均免费出狱', () => {
   const game = makeGame(2);
   player(game, 'a').inJail = true;
   player(game, 'a').position = D.JAIL_INDEX;
@@ -737,14 +795,65 @@ test('免费出狱卡与监狱三次尝试', () => {
   assert.equal(game.phase, 'awaitRoll');
 
   player(game, 'a').inJail = true;
-  player(game, 'a').jailTurns = 2;
+  player(game, 'a').position = D.JAIL_INDEX;
+  player(game, 'a').jailTurns = 0;
+  game.phase = 'awaitRoll';
+  game.turn.hasRolled = false;
+  game.turn.extraRoll = false;
+  perform(game, 'a', 'roll', {}, [2, 2]);
+  assert.equal(player(game, 'a').inJail, false);
+  assert.equal(player(game, 'a').jailTurns, 0);
+  assert.equal(player(game, 'a').cash, 15000);
+
+  const term = makeGame(2, { jailRounds: 1 });
+  player(term, 'a').inJail = true;
+  player(term, 'a').position = D.JAIL_INDEX;
+  term.phase = 'awaitRoll';
+  term.turn.hasRolled = false;
+  perform(term, 'a', 'roll', {}, [2, 3]);
+  assert.equal(player(term, 'a').inJail, false);
+  assert.equal(player(term, 'a').jailTurns, 0);
+  assert.equal(player(term, 'a').cash, 15000);
+  assert.equal(term.phase, 'awaitEnd');
+});
+
+test('入狱停留回合可由房主选择，默认推荐 1 回合', () => {
+  assert.equal(makeGame(2).settings.jailRounds, 1);
+  assert.equal(makeGame(2, { jailRounds: 2 }).settings.jailRounds, 2);
+  assert.equal(makeGame(2, { jailRounds: 3 }).settings.jailRounds, 3);
+  assert.equal(makeGame(2, { jailRounds: 9 }).settings.jailRounds, 1);
+
+  const game = makeGame(2, { jailRounds: 3 });
+  player(game, 'a').inJail = true;
+  player(game, 'a').position = D.JAIL_INDEX;
+  for (let i = 0; i < 2; i += 1) {
+    game.phase = 'awaitRoll';
+    game.turn.hasRolled = false;
+    perform(game, 'a', 'roll', {}, [2, 3]);
+    assert.equal(player(game, 'a').inJail, true);
+    assert.equal(player(game, 'a').jailTurns, i + 1);
+    assert.equal(player(game, 'a').cash, 15000);
+  }
   game.phase = 'awaitRoll';
   game.turn.hasRolled = false;
   perform(game, 'a', 'roll', {}, [2, 3]);
   assert.equal(player(game, 'a').inJail, false);
   assert.equal(player(game, 'a').jailTurns, 0);
-  assert.equal(player(game, 'a').cash, 14500);
+  assert.equal(player(game, 'a').cash, 15000);
   assert.equal(game.phase, 'awaitEnd');
+});
+
+test('提前保释支付 ¥1,000 后可以立即掷骰行动', () => {
+  const game = makeGame(2, { jailRounds: 3 });
+  player(game, 'a').inJail = true;
+  player(game, 'a').position = D.JAIL_INDEX;
+  game.phase = 'awaitRoll';
+  game.turn.hasRolled = false;
+  perform(game, 'a', 'payJail');
+  assert.equal(player(game, 'a').cash, 14000);
+  assert.equal(player(game, 'a').inJail, false);
+  assert.equal(player(game, 'a').jailTurns, 0);
+  assert.equal(game.phase, 'awaitRoll');
 });
 
 test('机会卡移动到起点并领取奖金', () => {

@@ -50,7 +50,8 @@ const DEFAULT_SETTINGS = Object.freeze({
   turnSeconds: 0,
   boardSize: 'large',
   buildRule: 'landing',
-  bankReserve: 1000000
+  jailRounds: 1,
+  bankReserve: 250000
 });
 
 function normalizeSettings(raw) {
@@ -71,6 +72,9 @@ function normalizeSettings(raw) {
   const buildRule = ['balanced', 'landing'].includes(src.buildRule)
     ? src.buildRule
     : DEFAULT_SETTINGS.buildRule;
+  const jailRounds = [1, 2, 3].includes(Number(src.jailRounds))
+    ? Number(src.jailRounds)
+    : DEFAULT_SETTINGS.jailRounds;
   const preset = BOARD_PRESETS[boardSize];
   const rawBank = Number(src.bankReserve);
   const bankReserve = Math.min(
@@ -80,7 +84,7 @@ function normalizeSettings(raw) {
       Math.round((Number.isFinite(rawBank) ? rawBank : preset.bankReserve) / BANK_RESERVE_STEP) * BANK_RESERVE_STEP
     )
   );
-  return { startingCash, winMode, roundLimit, turnSeconds, boardSize, buildRule, bankReserve };
+  return { startingCash, winMode, roundLimit, turnSeconds, boardSize, buildRule, jailRounds, bankReserve };
 }
 
 function activePlayers(game) {
@@ -941,20 +945,18 @@ function rollInJail(game, player, rng) {
     return;
   }
 
+  const jailRounds = Math.max(1, Number(game.settings.jailRounds) || 1);
   player.jailTurns += 1;
-  if (player.jailTurns >= 3) {
-    addLog(game, 'jail', `${player.name} 连续三次未掷出双骰，必须缴纳 ${formatMoney(JAIL_BAIL)} 保释金。`);
+  if (player.jailTurns >= jailRounds) {
+    addLog(game, 'jail', `${player.name} 服满 ${jailRounds} 回合刑期，免费出狱，本回合在监狱结束。`);
     player.inJail = false;
     player.jailTurns = 0;
     game.turn.extraRoll = false;
-    const result = chargePlayer(game, player, JAIL_BAIL, null, '强制保释金');
-    if (result === 'paid') {
-      game.phase = 'awaitEnd';
-    }
+    game.phase = 'awaitEnd';
     return;
   }
 
-  addLog(game, 'jail', `未能掷出双骰，${player.name} 还需在监狱中等待（${player.jailTurns}/3）。`);
+  addLog(game, 'jail', `未能掷出双骰，${player.name} 还需在监狱中等待（${player.jailTurns}/${jailRounds}）。`);
   game.phase = 'awaitEnd';
 }
 
@@ -965,7 +967,7 @@ function payJailAction(game, playerId) {
   player.cash -= JAIL_BAIL;
   player.inJail = false;
   player.jailTurns = 0;
-  addLog(game, 'jail', `${player.name} 缴纳 ${formatMoney(JAIL_BAIL)} 保释金，重获自由。`);
+  addLog(game, 'jail', `${player.name} 支付 ${formatMoney(JAIL_BAIL)} 提前保释，重获自由。`);
   game.phase = 'awaitRoll';
 }
 
@@ -983,12 +985,66 @@ function useJailCardAction(game, playerId) {
   game.phase = 'awaitRoll';
 }
 
-function buyPropertyAction(game, playerId) {
+function purchaseFundingPlan(game, player, tile, funding) {
+  const mode = ['cash', 'deposit', 'loan', 'mixed'].includes(funding) ? funding : 'cash';
+  const shortfall = Math.max(0, tile.price - player.cash);
+  if (shortfall <= 0) {
+    return { mode: 'cash', depositUse: 0, loanAmount: 0 };
+  }
+  if (mode === 'cash') fail('现金不足，无法购买。', 'NO_MONEY');
+
+  if (mode === 'deposit') {
+    if (player.deposit < shortfall) fail('存款不足，无法补足购买。', 'NO_DEPOSIT');
+    const liquidity = bankLiquidity(game);
+    if (shortfall > liquidity) {
+      fail(`银行当前可兑付资金只有 ${formatMoney(liquidity)}，请等待其他玩家还贷。`, 'BANK_LIQUIDITY');
+    }
+    return { mode, depositUse: shortfall, loanAmount: 0 };
+  }
+
+  if (mode === 'loan') {
+    if ((player.arrears || 0) > 0) fail('有欠息时不能新增贷款，请先还清欠息。', 'ARREARS_LOCK');
+    const loanAmount = Math.max(BANK_MIN_LOAN, Math.ceil(shortfall / BANK_STEP) * BANK_STEP);
+    const available = availableBorrow(game, player);
+    if (loanAmount > available) {
+      fail(`当前最多可借 ${formatMoney(available)}（受资产与银行资金池限制）。`, 'LOAN_LIMIT');
+    }
+    return { mode, depositUse: 0, loanAmount };
+  }
+
+  // mixed: use the player's own savings first, then borrow the remaining shortfall.
+  const liquidity = bankLiquidity(game);
+  const depositUse = Math.min(player.deposit, shortfall, liquidity);
+  const remaining = shortfall - depositUse;
+  if (remaining <= 0) return { mode: 'deposit', depositUse, loanAmount: 0 };
+  if ((player.arrears || 0) > 0) fail('有欠息时不能新增贷款，请先还清欠息。', 'ARREARS_LOCK');
+  const loanAmount = Math.max(BANK_MIN_LOAN, Math.ceil(remaining / BANK_STEP) * BANK_STEP);
+  const available = Math.min(
+    loanCapacity(game, player),
+    Math.floor(Math.max(0, liquidity - depositUse) / BANK_STEP) * BANK_STEP
+  );
+  if (loanAmount > available) {
+    fail(`当前最多可借 ${formatMoney(available)}（受资产与银行资金池限制）。`, 'LOAN_LIMIT');
+  }
+  return { mode: 'mixed', depositUse, loanAmount };
+}
+
+function buyPropertyAction(game, playerId, payload) {
   const player = requireCurrent(game, playerId);
   if (!game.pending || game.pending.type !== 'purchase') fail('现在没有可购买的地产。', 'NO_PURCHASE');
   if (game.pending.playerId !== playerId) fail('这笔购买不属于你。', 'NOT_YOUR_PURCHASE');
   const tile = game.board[game.pending.tileIndex];
-  if (player.cash < tile.price) fail('现金不足，无法购买。', 'NO_MONEY');
+  const plan = purchaseFundingPlan(game, player, tile, payload && payload.funding);
+  if (plan.depositUse > 0) {
+    player.deposit -= plan.depositUse;
+    player.cash += plan.depositUse;
+  }
+  if (plan.loanAmount > 0) {
+    player.loan += plan.loanAmount;
+    player.cash += plan.loanAmount;
+    player.stats.loansTaken = (player.stats.loansTaken || 0) + plan.loanAmount;
+    player.stats.peakDebt = Math.max(player.stats.peakDebt || 0, player.loan + (player.relief || 0) + (player.arrears || 0));
+  }
   player.cash -= tile.price;
   game.bank.reserve += tile.price;
   game.properties[tile.i].ownerId = player.id;
@@ -997,7 +1053,10 @@ function buyPropertyAction(game, playerId) {
   game.properties[tile.i].bankOwned = false;
   player.stats.bought += 1;
   game.pending = null;
-  addLog(game, 'buy', `${player.name} 以 ${formatMoney(tile.price)} 买下「${tile.name}」。`);
+  const fundingNote = plan.depositUse > 0 || plan.loanAmount > 0
+    ? `（存款 ${formatMoney(plan.depositUse)}，借款 ${formatMoney(plan.loanAmount)}）`
+    : '';
+  addLog(game, 'buy', `${player.name} 以 ${formatMoney(tile.price)} 买下「${tile.name}」${fundingNote}。`);
   finishAction(game);
   checkActive(game);
 }
@@ -1824,7 +1883,7 @@ function perform(game, playerId, action, payload, rng) {
     case 'useJailCard':
       return useJailCardAction(game, playerId);
     case 'buy':
-      return buyPropertyAction(game, playerId);
+      return buyPropertyAction(game, playerId, data);
     case 'decline':
       return declinePropertyAction(game, playerId, random);
     case 'bid':

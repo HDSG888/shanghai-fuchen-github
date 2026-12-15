@@ -1346,6 +1346,88 @@
     "银行审查：拒绝 · 低于 60% 对价": "Проверка банка: отказ · ниже 60% стоимости",
   });
 
+  Object.assign(EN, {
+    "回合末待付": "Due at turn end",
+    "全桌": "Whole table",
+    "无待付": "Nothing due",
+    "查看所有玩家回合末待付明细": "View all players' end-of-turn amounts due",
+    "回合末": "End of turn",
+    "本回合结束预计支付贷款利息与欠息罚息": "Estimated loan interest and arrears penalty due at the end of this turn",
+    "可支付": "Covered",
+    "需取存款": "Withdraw savings",
+    "不足": "Short",
+    "“可支付”指现金加存款足够覆盖本次预计利息与欠息罚息；“不足”时会在结算后新增欠息。": "\"Covered\" means cash plus savings can cover this settlement; \"Short\" adds arrears after settlement.",
+    "入狱停留回合": "Jail stay",
+    "双骰或服满刑期免费出狱；提前保释 ¥1,000": "Doubles or serving the full term releases you free; early bail is ¥1,000",
+    "1 回合（推荐）": "1 turn (recommended)",
+    "2 回合": "2 turns",
+    "3 回合": "3 turns",
+    "入狱当回合结束；之后每个自己的回合可选择提前保释，或掷骰尝试双骰 / 服满刑期免费出狱。": "Entering jail ends your turn; on later turns you can pay early bail or roll for doubles / serve out the term.",
+    "掷骰出狱": "Roll to leave jail",
+    "提前保释": "Early bail",
+    "还差现金": "Cash shortfall",
+    "从存款补足并买下": "Top up from savings and buy",
+    "借款补足并买下": "Borrow the shortfall and buy",
+    "存款+贷款补足并买下": "Use savings + loan and buy",
+    "现金不足，可以用以下方式补足并买下；需要你明确选择一种方式。": "Not enough cash. Choose one of these funding options to complete the purchase.",
+    "现金、存款与可用贷款额度都不足以补足。放弃后该地产将进入拍卖，所有玩家均可竞拍。": "Cash, savings and available loan capacity cannot cover the purchase. If you decline, the property goes to auction.",
+    "现金不足": "Not enough cash",
+    "存款余额": "Savings after",
+    "借款": "Borrow",
+    "1 回合": "1 turn",
+  });
+  Object.assign(RU, {
+    "回合末待付": "К концу хода",
+    "全桌": "Весь стол",
+    "无待付": "Нет начислений",
+    "查看所有玩家回合末待付明细": "Показать начисления всех игроков к концу хода",
+    "回合末": "Конец хода",
+    "本回合结束预计支付贷款利息与欠息罚息": "Ожидаемые проценты по кредиту и пеня к концу хода",
+    "可支付": "Покрыто",
+    "需取存款": "Снять вклад",
+    "不足": "Не хватает",
+    "“可支付”指现金加存款足够覆盖本次预计利息与欠息罚息；“不足”时会在结算后新增欠息。": "«Покрыто» — наличных и вклада хватает на расчёт; «Не хватает» — после расчёта появится задолженность.",
+    "入狱停留回合": "Срок в тюрьме",
+    "双骰或服满刑期免费出狱；提前保释 ¥1,000": "Дубль или полный срок освобождает бесплатно; досрочный залог ¥1,000",
+    "1 回合（推荐）": "1 ход (рекомендуется)",
+    "2 回合": "2 хода",
+    "3 回合": "3 хода",
+    "入狱当回合结束；之后每个自己的回合可选择提前保释，或掷骰尝试双骰 / 服满刑期免费出狱。": "Вход в тюрьму завершает ход; в следующие ходы можно внести досрочный залог или бросить кубики ради дубля / отбыть срок.",
+    "掷骰出狱": "Бросить кубики для выхода",
+    "提前保释": "Досрочный залог",
+    "还差现金": "Не хватает наличных",
+    "从存款补足并买下": "Дополнить из вклада и купить",
+    "借款补足并买下": "Занять недостающее и купить",
+    "存款+贷款补足并买下": "Вклад + кредит и купить",
+    "现金不足，可以用以下方式补足并买下；需要你明确选择一种方式。": "Наличных не хватает. Выберите один из способов, чтобы завершить покупку.",
+    "现金、存款与可用贷款额度都不足以补足。放弃后该地产将进入拍卖，所有玩家均可竞拍。": "Наличных, вклада и доступного кредита не хватает. При отказе объект уйдёт на аукцион.",
+    "现金不足": "Недостаточно наличных",
+    "存款余额": "Остаток вклада",
+    "借款": "Занять",
+    "1 回合": "1 ход",
+  });
+
+  Object.assign(EN, {
+    "已结束": "Ended",
+    "购买决策": "Purchase decision",
+    "地产加盖": "Building decision",
+    "抽取卡牌": "Draw a card",
+    "支付租金": "Pay rent",
+    "债务处理": "Debt settlement",
+    "可再行动": "Roll again",
+    "等待结束回合": "Waiting to end turn",
+  });
+  Object.assign(RU, {
+    "已结束": "Завершено",
+    "购买决策": "Решение о покупке",
+    "地产加盖": "Решение о стройке",
+    "抽取卡牌": "Вытягивание карты",
+    "支付租金": "Оплата аренды",
+    "债务处理": "Урегулирование долга",
+    "可再行动": "Можно бросить ещё раз",
+    "等待结束回合": "Ожидание конца хода",
+  });
+
   function addStress(text) {
     return String(text).replace(/[А-Яа-яЁё]+/g, (word) => {
       const low = word.toLowerCase();
@@ -1426,6 +1508,30 @@
     if (m) return lang === 'en' ? `Bank auction · reserve ${m[1]} · minimum increment ${m[2]}` : `Аукцион банка · резерв ${m[1]} · шаг ${m[2]}`;
     m = text.match(/^最低下一口\s*(.+)$/);
     if (m) return lang === 'en' ? `Next minimum ${m[1]}` : `Следующая минимальная ${m[1]}`;
+    m = text.match(/^回合末\s*(.+)$/);
+    if (m) return lang === 'en' ? `End of turn ${m[1]}` : `К концу хода ${m[1]}`;
+    m = text.match(/^在监狱中\s*(\d+)\s*\/\s*(\d+)$/);
+    if (m) return lang === 'en' ? `In jail ${m[1]}/${m[2]}` : `В тюрьме ${m[1]}/${m[2]}`;
+    m = text.match(/^提前保释\s*(.+)$/);
+    if (m) return lang === 'en' ? `Early bail ${m[1]}` : `Досрочный залог ${m[1]}`;
+    m = text.match(/^你在监狱中（已服\s*(\d+)\s*\/\s*(\d+)\s*回合）。掷出双骰或服满刑期可以免费出狱；想现在离开可支付\s*(.+?)\s*提前保释。(.*)$/);
+    if (m) return lang === 'en'
+      ? `You are in jail (served ${m[1]}/${m[2]} turns). Doubles or serving the full term releases you free; pay ${m[3]} now for early bail.${m[4]}`
+      : `Вы в тюрьме (отбыто ${m[1]}/${m[2]} ходов). Дубль или полный срок освобождает бесплатно; можно заплатить ${m[3]} за досрочный залог.${m[4]}`;
+    m = text.match(/^全桌下次结算合计\s*(.+?)；利息在各自回合结束时扣除，不是整轮一次性扣。$/);
+    if (m) return lang === 'en'
+      ? `Table total for the next settlement: ${m[1]}; interest is charged at each player's turn end, not once per round.`
+      : `Всего по столу к следующему расчёту: ${m[1]}; проценты списываются в конце хода каждого игрока, а не раз за раунд.`;
+    m = text.match(/^贷款\s*(.+?)\s*·\s*救济\s*(.+?)\s*·\s*欠息\s*(.+)$/);
+    if (m) return lang === 'en'
+      ? `Loan ${m[1]} · relief ${m[2]} · arrears ${m[3]}`
+      : `Кредит ${m[1]} · помощь ${m[2]} · задолженность ${m[3]}`;
+    m = text.match(/^取款\s*(.+?)\s*·\s*存款余额\s*(.+)$/);
+    if (m) return lang === 'en' ? `Withdraw ${m[1]} · savings after ${m[2]}` : `Снять ${m[1]} · остаток вклада ${m[2]}`;
+    m = text.match(/^取款\s*(.+?)\s*·\s*借款\s*(.+)$/);
+    if (m) return lang === 'en' ? `Withdraw ${m[1]} · borrow ${m[2]}` : `Снять ${m[1]} · занять ${m[2]}`;
+    m = text.match(/^借款\s*(.+)$/);
+    if (m) return lang === 'en' ? `Borrow ${m[1]}` : `Занять ${m[1]}`;
     m = text.match(/^机会\s*(\d+)\s*\/\s*命运\s*(\d+)$/);
     if (m) return lang === 'en' ? `Chance ${m[1]} / Fate ${m[2]}` : `Шанс ${m[1]} / Судьба ${m[2]}`;
     m = text.match(/^给出\s*(.+?)\s*·\s*收到\s*(.+)$/);
@@ -1438,6 +1544,10 @@
     if (m) return lang === 'en' ? `Raise 2 levels ${m[1]}` : `Поднять на 2 уровня ${m[1]}`;
     m = text.match(/^(.+?)\s*的银行债务$/);
     if (m) return lang === 'en' ? `${m[1]} bank debt` : `Банковский долг: ${m[1]}`;
+    m = text.match(/^信用额度为净资产的 50%，同时受银行准备金 10% 与最高 (.+?) 限制。阶梯利率 2% \/ 3% \/ 4\.5%，利息在回合结束时从现金\/存款扣，不足记欠息并按 5% 单利计罚。有贷款或欠息时仍可交易，但不能通过交易净转出资产。$/);
+    if (m) return lang === 'en'
+      ? `Credit is 50% of net worth, capped by 10% of the bank reserve and ${m[1]}. Rates: 2% / 3% / 4.5%; interest is settled at turn end from cash/savings; shortfalls become arrears with a 5% simple penalty. Trades remain possible with a loan or arrears, but you cannot net-transfer assets out.`
+      : `Кредит — 50% капитала, но не более 10% резерва банка и ${m[1]}. Ставки: 2% / 3% / 4,5%; проценты списываются в конце хода с наличных/вклада; недостаток становится задолженностью с 5% простых. С кредитом или задолженностью торговать можно, но нельзя выводить активы с чистым убытком.`;
     m = text.match(/^信用额度为净资产的 50%，保底 ¥60,000；同时受银行准备金 10% 与最高 (.+?) 限制。阶梯利率 2% \/ 3% \/ 4.5%，利息在回合结束时从现金\/存款扣，不足记欠息并按 5% 单利计罚。有贷款或欠息时仍可交易，但不能通过交易净转出资产。$/);
     if (m) return lang === 'en'
       ? `Credit is 50% of net worth, at least ¥60,000, capped by 10% of the bank reserve and ${m[1]}. Rates: 2% / 3% / 4.5%; interest is settled at turn end from cash/savings; shortfalls become arrears with a 5% simple penalty. Trades remain possible with a loan or arrears, but you cannot net-transfer assets out.`
