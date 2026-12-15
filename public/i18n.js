@@ -1544,6 +1544,10 @@
     if (m) return lang === 'en' ? `Raise 2 levels ${m[1]}` : `Поднять на 2 уровня ${m[1]}`;
     m = text.match(/^(.+?)\s*的银行债务$/);
     if (m) return lang === 'en' ? `${m[1]} bank debt` : `Банковский долг: ${m[1]}`;
+    m = text.match(/^信用额度为净资产的 50%（不足 ¥60,000 按 ¥60,000 计），同时受银行准备金 40% 与最高 (.+?) 限制。阶梯利率 2% \/ 3% \/ 4\.5%，利息在回合结束时从现金\/存款扣，不足记欠息并按 5% 单利计罚。有贷款或欠息时仍可交易，但不能通过交易净转出资产。$/);
+    if (m) return lang === 'en'
+      ? `Credit is 50% of net worth (minimum ¥60,000), capped by 40% of the bank reserve and ${m[1]}. Rates: 2% / 3% / 4.5%; interest is settled at turn end from cash/savings; shortfalls become arrears with a 5% simple penalty. Trades remain possible with a loan or arrears, but you cannot net-transfer assets out.`
+      : `Кредит — 50% капитала (минимум ¥60,000), но не более 40% резерва банка и ${m[1]}. Ставки: 2% / 3% / 4,5%; проценты списываются в конце хода с наличных/вклада; недостаток становится задолженностью с 5% простых. С кредитом или задолженностью торговать можно, но нельзя выводить активы с чистым убытком.`;
     m = text.match(/^信用额度为净资产的 50%，同时受银行准备金 10% 与最高 (.+?) 限制。阶梯利率 2% \/ 3% \/ 4\.5%，利息在回合结束时从现金\/存款扣，不足记欠息并按 5% 单利计罚。有贷款或欠息时仍可交易，但不能通过交易净转出资产。$/);
     if (m) return lang === 'en'
       ? `Credit is 50% of net worth, capped by 10% of the bank reserve and ${m[1]}. Rates: 2% / 3% / 4.5%; interest is settled at turn end from cash/savings; shortfalls become arrears with a 5% simple penalty. Trades remain possible with a loan or arrears, but you cannot net-transfer assets out.`

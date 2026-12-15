@@ -3238,7 +3238,7 @@
           </div>
         </div>
         <p class="modal-note">${modeMeta.hint}</p>
-        ${mode === 'borrow' ? `<div class="bank-warning">信用额度为净资产的 50%，同时受银行准备金 10% 与最高 ${money(bank.maxLoan || 100000)} 限制。阶梯利率 2% / 3% / 4.5%，利息在回合结束时从现金/存款扣，不足记欠息并按 5% 单利计罚。有贷款或欠息时仍可交易，但不能通过交易净转出资产。</div>` : ''}
+        ${mode === 'borrow' ? `<div class="bank-warning">信用额度为净资产的 50%（不足 ¥60,000 按 ¥60,000 计），同时受银行准备金 40% 与最高 ${money(bank.maxLoan || 100000)} 限制。阶梯利率 2% / 3% / 4.5%，利息在回合结束时从现金/存款扣，不足记欠息并按 5% 单利计罚。有贷款或欠息时仍可交易，但不能通过交易净转出资产。</div>` : ''}
         ${mode === 'deposit' ? '<div class="bank-warning">存款利息每轮结算一次；存款会计入总资产，但不会立即产生现金。</div>' : ''}
       `,
       foot: `
@@ -3543,7 +3543,7 @@
           </section>
           <section class="help-section"><h4><i>04</i> City Bank</h4>
             <p>Deposit rates float with total deposits. Loan rates are tiered by outstanding principal: <b>2% up to 20k, 3% for 20–50k, 4.5% above 50k</b> per round. Interest is settled at the end of the turn from cash, then savings; any shortfall becomes arrears and is charged 5% simple interest. Principal is never force-settled and interest is not added to principal.</p>
-            <p>Borrowing is capped by net worth, 10% of the bank reserve, and ¥100,000; with the recommended reserves the effective ceiling is about ¥17,500 / ¥20,000 / ¥25,000 for small / medium / large boards. A loan or arrears does not block trading, but you cannot net-transfer assets out. The bank-owned assets list shows recovered properties; land on one to buy it and rebuild.</p>
+            <p>Borrowing is capped by net worth (minimum ¥60,000), 40% of the bank reserve, and ¥100,000; with the recommended reserves the ceilings are about ¥70,000 / ¥80,000 / ¥100,000 for small / medium / large boards. A loan or arrears does not block trading, but you cannot net-transfer assets out. Mortgage payouts come from the bank reserve, and redemption returns 110% to it. The bank-owned assets list shows recovered properties; land on one to buy it and rebuild.</p>
           </section>
           <section class="help-section"><h4><i>05</i> Chance, Fate & special tiles</h4>
             <p>Chance and Fate cards include cash, movement, repairs, dividends, release cards and jail. City and luxury taxes feed the Free Parking pot. Utilities also pay their owner <b>¥300 per property per round</b>.</p>
@@ -3584,7 +3584,7 @@
           </section>
           <section class="help-section"><h4><i>04</i> Городской банк</h4>
             <p>Ставка по вкладам зависит от суммы вкладов. Кредит считается ступенями: <b>2% до 20 тыс., 3% на 20–50 тыс., 4,5% свыше 50 тыс.</b> за раунд. Проценты списываются в конце хода с наличных, затем с вклада; недостаток становится задолженностью с 5% простых. Основной долг не взыскивается принудительно, проценты не добавляются к нему.</p>
-            <p>Кредит ограничен капиталом, 10% резерва банка и ¥100,000; при рекомендуемом резерве фактический предел — около ¥17,500 / ¥20,000 / ¥25,000 для малой / средней / большой доски. Кредит или задолженность не блокируют сделки, но активы нельзя выводить с чистым убытком. В списке активов банка видны изъятые объекты; остановитесь на них, чтобы купить и застроить заново.</p>
+            <p>Кредит ограничен капиталом (минимум ¥60,000), 40% резерва банка и ¥100,000; при рекомендуемом резерве пределы — около ¥70,000 / ¥80,000 / ¥100,000 для малой / средней / большой доски. Кредит или задолженность не блокируют сделки, но активы нельзя выводить с чистым убытком. Залог выплачивается из резерва банка, а выкуп возвращает в него 110%. В списке активов банка видны изъятые объекты; остановитесь на них, чтобы купить и застроить заново.</p>
           </section>
           <section class="help-section"><h4><i>05</i> Шанс, Судьба и особые клетки</h4>
             <p>Карты Шанса и Судьбы дают деньги, перемещение, ремонт, дивиденды, освобождение и тюрьму. Городской налог и налог на роскошь пополняют банк Бесплатной парковки. Коммунальные предприятия приносят владельцу <b>¥300 за объект за раунд</b>.</p>
@@ -3641,7 +3641,7 @@
           <section class="help-section">
             <h4><i>04</i> 城市银行</h4>
             <p>银行提供存款、取款、贷款和还款。存款利率随存款总量浮动：存款越少，银行越愿意提高利率吸储。贷款按余额阶梯计息：<b>2 万以内 2%，2–5 万 3%，5 万以上 4.5%</b>。利息在回合结束时先扣现金、再扣存款；不足部分记为<b>欠息</b>，欠息按 <b>5%</b> 单利计罚，且不能再借新贷款。本金不会强制平账，也不会把利息滚入本金。</p>
-            <p>贷款额度为净资产的 50%，同时受银行准备金 10% 与最高 ¥100,000 限制；按推荐准备金，小 / 中 / 大棋盘开局最高可借约 <b>¥17,500 / ¥20,000 / ¥25,000</b>。有贷款或欠息时仍可交易，但不能通过交易净转出资产，防止“套现后认输”。房主可在开局前把银行准备金设为 <b>¥50,000–¥2,000,000</b>；系统会按棋盘城市数量给出建议：小棋盘 17.5 万、中棋盘 20 万、大棋盘 25 万。购买土地、拍卖与建造费用进入银行。债务处理时可以向银行取款或借款自救。当前净资产最低、无欠息且未使用过救济贷的玩家，可申请一次 <b>2% / 轮、最高 ¥30,000</b> 的救济贷。</p>
+            <p>贷款额度为净资产的 50%（不足 ¥60,000 按 ¥60,000 计），同时受银行准备金 40% 与最高 ¥100,000 限制；按推荐准备金，小 / 中 / 大棋盘贷款上限约为 <b>¥70,000 / ¥80,000 / ¥100,000</b>（开局受净资产保底约束，通常可借 ¥60,000）。有贷款或欠息时仍可交易，但不能通过交易净转出资产，防止“套现后认输”。房主可在开局前把银行准备金设为 <b>¥50,000–¥2,000,000</b>；系统会按棋盘城市数量给出建议：小棋盘 17.5 万、中棋盘 20 万、大棋盘 25 万。购买土地、拍卖与建造费用进入银行。抵押取得的现金从银行准备金支出，赎回时支付 110% 并回流银行准备金。债务处理时可以向银行取款或借款自救。当前净资产最低、无欠息且未使用过救济贷的玩家，可申请一次 <b>2% / 轮、最高 ¥30,000</b> 的救济贷。</p>
           </section>
           <section class="help-section">
             <h4><i>05</i> 机会、命运与特殊格</h4>

@@ -324,7 +324,7 @@ test('银行：存款、贷款、还款与每轮利息', () => {
   assert.equal(player(game, 'b').cash, 15000);
   assert.equal(player(game, 'b').loan, 5000);
   assert.equal(Engine.bankLiquidity(game), D.BANK_RESERVE);
-  assert.equal(Engine.availableBorrow(game, player(game, 'b')), 20000);
+  assert.equal(Engine.availableBorrow(game, player(game, 'b')), 55000);
 
   perform(game, 'b', 'bankRepay', { amount: 1000 });
   assert.equal(player(game, 'b').loan, 4000);
@@ -348,13 +348,15 @@ test('银行：存款、贷款、还款与每轮利息', () => {
   );
 });
 
-test('贷款上限受净资产与银行准备金 10% 限制', () => {
+test('贷款上限受净资产与银行准备金 40% 限制', () => {
   const game = makeGame(2);
-  assert.equal(Engine.availableBorrow(game, player(game, 'a')), 25000);
+  assert.equal(Engine.availableBorrow(game, player(game, 'a')), 60000);
   const small = makeGame(2, { boardSize: 'small', bankReserve: 700000 });
   assert.equal(Engine.availableBorrow(small, player(small, 'a')), 60000);
   const bank = makeGame(2, { boardSize: 'large', bankReserve: 500000 });
-  assert.equal(Engine.availableBorrow(bank, player(bank, 'a')), 50000);
+  assert.equal(Engine.availableBorrow(bank, player(bank, 'a')), 60000);
+  const lowReserve = makeGame(2, { boardSize: 'large', bankReserve: 100000 });
+  assert.equal(Engine.availableBorrow(lowReserve, player(lowReserve, 'a')), 40000);
 });
 
 test('有银行债务时不能通过交易净转出资产', () => {
@@ -504,6 +506,20 @@ test('当前地产有建筑时不能抵押', () => {
   game.properties[3].ownerId = 'a';
   game.properties[3].level = 1;
   assert.throws(() => perform(game, 'a', 'mortgage', { index: 3 }), /出售这块地/);
+});
+
+test('抵押从银行准备金支出，赎回返还准备金', () => {
+  const game = makeGame(2);
+  game.properties[3].ownerId = 'a';
+  const before = game.bank.reserve;
+  const value = D.getMortgageValue(D.BOARD[3]);
+  perform(game, 'a', 'mortgage', { index: 3 });
+  assert.equal(game.bank.reserve, before - value);
+  assert.equal(player(game, 'a').cash, 15000 + value);
+  const cost = D.getRedeemCost(D.BOARD[3]);
+  perform(game, 'a', 'redeem', { index: 3 });
+  assert.equal(game.bank.reserve, before - value + cost);
+  assert.equal(player(game, 'a').cash, 15000 + value - cost);
 });
 
 test('交易邀请中的地产不能抵押', () => {

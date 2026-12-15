@@ -282,7 +282,7 @@ function loanRateFor(balance, overdue) {
 }
 
 function loanCeiling(game) {
-  const bankCap = Math.floor((game.bank.reserve * 0.1) / BANK_STEP) * BANK_STEP;
+  const bankCap = Math.floor((game.bank.reserve * 0.4) / BANK_STEP) * BANK_STEP;
   return Math.max(0, Math.min(BANK_MAX_LOAN, bankCap));
 }
 
@@ -1575,6 +1575,7 @@ function mortgageAction(game, playerId, index) {
   const value = getMortgageValue(tile);
   prop.mortgaged = true;
   player.cash += value;
+  game.bank.reserve -= value;
   addLog(game, 'mortgage', `${player.name} 抵押「${tile.name}」，获得 ${formatMoney(value)}。`);
 }
 
@@ -1590,6 +1591,7 @@ function redeemAction(game, playerId, index) {
   const cost = getRedeemCost(tile);
   if (player.cash < cost) fail(`赎回需要 ${formatMoney(cost)}。`, 'NO_MONEY');
   player.cash -= cost;
+  game.bank.reserve += cost;
   prop.mortgaged = false;
   addLog(game, 'mortgage', `${player.name} 支付 ${formatMoney(cost)} 赎回「${tile.name}」。`);
 }
