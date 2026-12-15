@@ -640,8 +640,11 @@ function resolveLanding(game, player, options) {
   }
 
   if (tile.type === 'tax') {
-    addLog(game, 'tax', `${player.name} 缴纳${tile.name} ${formatMoney(tile.amount)}。`);
-    chargePlayer(game, player, tile.amount, null, tile.name, { pot: true });
+    const rate = Number(tile.taxRate) > 0 ? Number(tile.taxRate) : 0.05;
+    const taxable = Math.max(0, totalAssets(game, player));
+    const tax = Math.round(taxable * rate);
+    addLog(game, 'tax', `${player.name} 按总资产 ${Math.round(rate * 100)}% 缴纳${tile.name} ${formatMoney(tax)}（当前总资产 ${formatMoney(taxable)}）。`);
+    chargePlayer(game, player, tax, null, tile.name, { pot: true });
     return;
   }
 
@@ -1634,6 +1637,13 @@ function requireBankAccess(game, playerId, options) {
   if (player.bankrupt) fail('已淘汰玩家不能办理银行业务。', 'BANKRUPT');
   const normal = ['awaitRoll', 'awaitEnd'].includes(game.phase) && !game.pending && !game.auction;
   if (normal) return player;
+  if (
+    game.pending &&
+    game.pending.playerId !== playerId &&
+    game.pending.debtorId !== playerId
+  ) {
+    return player;
+  }
   if (opts.auctionAllowed && game.phase === 'auction' && game.auction) return player;
   if (
     opts.debtAllowed &&

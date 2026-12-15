@@ -16,7 +16,7 @@ const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const MAX_PLAYERS = 6;
 const NAME_LIMIT = 12;
 const AI_TAKEOVER_SUFFIX = ' AI托管中';
-const AI_DIFFICULTY_VALUES = ['easy', 'standard', 'hard'];
+const AI_DIFFICULTY_VALUES = ['easy', 'standard'];
 
 const SEAT_PROFILES = D.PLAYER_ICONS;
 
@@ -87,8 +87,18 @@ function nextSeat(room) {
   return -1;
 }
 
+function activeRoomPlayers(room) {
+  return room && Array.isArray(room.players) ? room.players.filter((p) => !p.isSpectator) : [];
+}
+
+function roomSpectators(room) {
+  return room && Array.isArray(room.players) ? room.players.filter((p) => p.isSpectator) : [];
+}
+
 function cleanAiDifficulty(value) {
   const difficulty = String(value || 'standard');
+  if (difficulty === 'simple') return 'easy';
+  if (difficulty === 'hard' || difficulty === 'normal') return 'standard';
   return AI_DIFFICULTY_VALUES.includes(difficulty) ? difficulty : 'standard';
 }
 
@@ -117,7 +127,9 @@ function makeBotPlayer(room) {
     ready: true,
     online: true,
     isBot: true,
+    isSpectator: false,
     aiManaged: false,
+    aiManual: false,
     spectating: false,
     joinedAt: Date.now(),
     lastSeen: Date.now()
@@ -152,8 +164,8 @@ function restorePlayerName(room, player) {
 }
 
 function restoreHumanControl(room, player) {
-  if (!room || !player || player.isBot || player.spectating) return false;
-  if (!player.aiManaged) return false;
+  if (!room || !player || player.isBot || player.isSpectator || player.spectating) return false;
+  if (!player.aiManaged || player.aiManual) return false;
   player.aiManaged = false;
   restorePlayerName(room, player);
   room.updatedAt = Date.now();
@@ -161,7 +173,7 @@ function restoreHumanControl(room, player) {
 }
 
 function handPlayerToAi(room, player) {
-  if (!room || !player || player.isBot || player.spectating) return false;
+  if (!room || !player || player.isBot || player.isSpectator || player.spectating) return false;
   if (!room.game || room.game.phase === 'ended') return false;
   if (!room.game.players.some((item) => item.id === player.id)) return false;
   if (player.aiManaged) return false;
@@ -220,7 +232,9 @@ function createRoom(hostName, client) {
     ready: false,
     online: false,
     isBot: false,
+    isSpectator: false,
     aiManaged: false,
+    aiManual: false,
     spectating: false,
     joinedAt: Date.now(),
     lastSeen: Date.now()
@@ -300,7 +314,8 @@ function removePlayerFromRoom(room, playerId) {
   if (idx < 0) return null;
   const [removed] = room.players.splice(idx, 1);
   if (room.hostId === playerId) {
-    const nextHost = room.players.find((p) => p.online) || room.players[0];
+    const active = activeRoomPlayers(room);
+    const nextHost = active.find((p) => p.online) || active[0];
     room.hostId = nextHost ? nextHost.id : null;
   }
   if (!room.players.length) {
@@ -310,7 +325,7 @@ function removePlayerFromRoom(room, playerId) {
 }
 
 function publicLobbyPlayers(room) {
-  return room.players
+  return activeRoomPlayers(room)
     .slice()
     .sort((a, b) => a.seat - b.seat)
     .map((p) => ({
@@ -355,12 +370,19 @@ function buildPublicState(room) {
   } else {
     players = publicLobbyPlayers(room);
   }
+  const activePlayers = activeRoomPlayers(room);
   return {
     code: room.code,
     hostId: room.hostId,
     phase: room.phase,
     settings: room.settings,
     players,
+    spectators: roomSpectators(room).map((spectator) => ({
+      id: spectator.id,
+      name: spectator.name,
+      online: Boolean(spectator.online),
+      isSpectator: true
+    })),
     game,
     chat: room.chat || [],
     aiDifficulty: cleanAiDifficulty(room.aiDifficulty),
@@ -369,13 +391,13 @@ function buildPublicState(room) {
     serverTime: Date.now(),
     canStart:
       room.phase === 'lobby' &&
-      room.players.length >= 2 &&
-      room.players.every((p) => p.online && p.ready),
+      activePlayers.length >= 2 &&
+      activePlayers.every((p) => p.online && p.ready),
     canStartAllBots:
       room.phase === 'lobby' &&
       Boolean(room.allowAllBots) &&
-      room.players.length >= 2 &&
-      room.players.some((p) => p.isBot)
+      activePlayers.length >= 2 &&
+      activePlayers.some((p) => p.isBot)
   };
 }
 
@@ -663,35 +685,39 @@ function syncRoomPhase(room) {
 function startGame(room, options) {
   if (room.phase !== 'lobby') throw new HttpError(400, '游戏已经开始。');
   const allBots = Boolean(options && options.allBots);
+  const active = activeRoomPlayers(room);
   if (allBots) {
     if (!room.allowAllBots) throw new HttpError(400, '该房间尚未允许全人机观战。', 'ALL_BOTS_LOCKED');
-    if (!room.players.some((p) => p.isBot)) {
+    if (!active.some((p) => p.isBot)) {
       throw new HttpError(400, '全人机观战至少需要添加一名人机玩家。', 'NEED_BOT');
     }
   }
-  if (room.players.length < 2) throw new HttpError(400, '至少需要 2 名玩家才能开始。');
+  if (active.length < 2) throw new HttpError(400, '至少需要 2 名玩家才能开始。');
   const limit = Math.min(MAX_PLAYERS, maxPlayersFor(room));
-  if (room.players.length > limit) throw new HttpError(400, `当前棋盘最多 ${limit} 名玩家。`);
+  if (active.length > limit) throw new HttpError(400, `当前棋盘最多 ${limit} 名玩家。`);
   if (!allBots) {
-    const offline = room.players.filter((p) => !p.online);
+    const offline = active.filter((p) => !p.online);
     if (offline.length) throw new HttpError(400, `${offline.map((p) => p.name).join('、')} 尚未连接。`);
-    const notReady = room.players.filter((p) => !p.ready);
+    const notReady = active.filter((p) => !p.ready);
     if (notReady.length) throw new HttpError(400, `${notReady.map((p) => p.name).join('、')} 还未准备。`);
   }
-  room.players.forEach((p) => {
+  active.forEach((p) => {
     if (p.isBot) {
       p.online = true;
       p.ready = true;
       p.aiManaged = false;
+      p.aiManual = false;
       p.spectating = false;
       return;
     }
     if (allBots) {
       p.aiManaged = true;
+      p.aiManual = true;
       p.spectating = true;
       applyTakeoverName(room, p);
     } else {
       p.aiManaged = false;
+      p.aiManual = false;
       p.spectating = false;
       restorePlayerName(room, p);
     }
@@ -701,7 +727,7 @@ function startGame(room, options) {
 
   room.game = Engine.createGame(
     {
-      players: room.players
+      players: active
         .slice()
         .sort((a, b) => a.seat - b.seat)
         .map((p) => ({
@@ -739,7 +765,7 @@ async function handleLobbyAction(room, player, action, payload) {
     requireHost(room, player);
     const next = Engine.normalizeSettings(payload && payload.settings);
     const preset = D.BOARD_PRESETS[next.boardSize];
-    if (room.players.length > preset.maxPlayers) {
+    if (activeRoomPlayers(room).length > preset.maxPlayers) {
       throw new HttpError(400, `${preset.name}最多 ${preset.maxPlayers} 人，请先移除多余玩家。`, 'TOO_MANY_PLAYERS');
     }
     room.settings = next;
@@ -759,7 +785,7 @@ async function handleLobbyAction(room, player, action, payload) {
     if (room.phase !== 'lobby') throw new HttpError(400, '游戏已经开始。');
     requireHost(room, player);
     const limit = Math.min(MAX_PLAYERS, maxPlayersFor(room));
-    if (room.players.length >= limit) {
+    if (activeRoomPlayers(room).length >= limit) {
       throw new HttpError(400, `当前棋盘最多 ${limit} 名玩家。`, 'FULL');
     }
     const bot = makeBotPlayer(room);
@@ -787,7 +813,7 @@ async function handleLobbyAction(room, player, action, payload) {
     const iconId = String((payload && payload.iconId) || '');
     const icon = SEAT_PROFILES.find((item) => item.id === iconId);
     if (!icon) throw new HttpError(400, '图标不存在。', 'BAD_ICON');
-    const holder = room.players.find((p) => p.id !== player.id && p.iconId === iconId);
+    const holder = activeRoomPlayers(room).find((p) => p.id !== player.id && p.iconId === iconId);
     if (holder) throw new HttpError(400, `该图标已被 ${holder.name} 选择。`, 'ICON_TAKEN');
     player.iconId = icon.id;
     player.color = icon.color;
@@ -816,7 +842,36 @@ async function handleLobbyAction(room, player, action, payload) {
     return;
   }
 
+  if (action === 'lobby.spectate') {
+    if (room.phase !== 'lobby') throw new HttpError(400, '游戏已经开始，不能再转为观战。');
+    const active = activeRoomPlayers(room);
+    if (active.length <= 1) throw new HttpError(400, '至少需要保留一名玩家。', 'NEED_PLAYER');
+    if (room.hostId === player.id) {
+      const nextHost = active.find((p) => p.id !== player.id && p.online) || active.find((p) => p.id !== player.id);
+      if (!nextHost) throw new HttpError(400, '找不到可以接任房主的玩家。', 'NEED_HOST');
+      room.hostId = nextHost.id;
+    }
+    player.isSpectator = true;
+    player.seat = null;
+    player.iconId = null;
+    player.color = null;
+    player.emoji = null;
+    player.ready = false;
+    player.aiManaged = false;
+    player.aiManual = false;
+    player.spectating = false;
+    room.updatedAt = Date.now();
+    return;
+  }
+
   if (action === 'lobby.leave') {
+    if (player.isSpectator) {
+      removePlayerFromRoom(room, player.id);
+      kickConnections(room, player.id, '你已离开房间。');
+      room.updatedAt = Date.now();
+      removeRoomIfEmpty(room);
+      return;
+    }
     if (room.phase !== 'lobby') throw new HttpError(400, '游戏中不能直接离开，请完成本局。');
     removePlayerFromRoom(room, player.id);
     kickConnections(room, player.id, '你已离开房间。');
@@ -832,17 +887,19 @@ async function handleLobbyAction(room, player, action, payload) {
     room.phase = 'lobby';
     room.allBotsMode = false;
     room.botTradeAttempts = new Map();
-    room.players.forEach((p) => {
+    activeRoomPlayers(room).forEach((p) => {
       if (p.isBot) {
         p.ready = true;
         p.online = true;
         p.aiManaged = false;
+        p.aiManual = false;
         p.spectating = false;
         return;
       }
       p.ready = false;
       p.online = room.connectionCounts.get(p.id) > 0;
       p.aiManaged = false;
+      p.aiManual = false;
       p.spectating = false;
       restorePlayerName(room, p);
     });
@@ -858,7 +915,7 @@ async function handleGameAction(room, player, action, payload) {
   if (room.phase === 'ended' || room.game.phase === 'ended') {
     throw new HttpError(400, '本局已经结束。', 'GAME_OVER');
   }
-  if (player.isBot || player.aiManaged || player.spectating) {
+  if (player.isBot || player.isSpectator || player.aiManaged || player.spectating) {
     throw new HttpError(400, '当前座位由 AI 操作，或你正在观战。', 'AI_CONTROLLED');
   }
 
@@ -889,6 +946,41 @@ async function handleAction(req, res) {
   const player = validateRoomAction(room, body.token);
   const action = String(body.action || '');
   const payload = body.payload && typeof body.payload === 'object' ? body.payload : {};
+
+  if (player.isSpectator && action !== 'chat.send' && action !== 'lobby.leave') {
+    throw new HttpError(403, '观战者只能聊天和离开房间。', 'SPECTATOR_ONLY');
+  }
+
+  if (action === 'ai.takeover') {
+    if (!room.game || room.game.phase === 'ended') throw new HttpError(400, '当前没有进行中的对局。');
+    if (player.isBot || player.isSpectator || player.spectating) {
+      throw new HttpError(403, '当前身份不能主动托管。', 'BAD_ACTOR');
+    }
+    const gamePlayer = room.game.players.find((p) => p.id === player.id);
+    if (!gamePlayer || gamePlayer.bankrupt) throw new HttpError(400, '你已经出局，不能托管。');
+    player.aiManaged = true;
+    player.aiManual = true;
+    applyTakeoverName(room, player);
+    room.updatedAt = Date.now();
+    broadcast(room);
+    json(res, 200, { ok: true, state: buildPublicState(room), playerId: player.id });
+    return;
+  }
+
+  if (action === 'ai.resume') {
+    if (player.isBot || player.isSpectator || player.spectating) {
+      throw new HttpError(403, '当前身份不能收回操作。', 'BAD_ACTOR');
+    }
+    if (player.aiManaged) {
+      player.aiManaged = false;
+      player.aiManual = false;
+      restorePlayerName(room, player);
+      room.updatedAt = Date.now();
+      broadcast(room);
+    }
+    json(res, 200, { ok: true, state: buildPublicState(room), playerId: player.id });
+    return;
+  }
 
   if (action === 'room.close') {
     requireHost(room, player);
@@ -951,9 +1043,44 @@ async function handleJoin(req, res) {
   const body = await readBody(req);
   const room = getRoom(body.code);
   if (!room) throw new HttpError(404, '房间不存在，请检查房间号。', 'NO_ROOM');
-  if (room.phase !== 'lobby') throw new HttpError(400, '该房间的对局已经开始，无法中途加入。', 'STARTED');
+  const wantsSpectate = Boolean(body.spectate) || room.phase !== 'lobby';
+  if (wantsSpectate) {
+    const meta = clientMeta(body);
+    const spectator = {
+      id: randomId('v'),
+      token: randomToken(),
+      name: cleanName(body.name, '观战者'),
+      seat: null,
+      iconId: null,
+      color: null,
+      emoji: null,
+      device: meta.device,
+      embedded: meta.embedded,
+      ready: false,
+      online: false,
+      isBot: false,
+      isSpectator: true,
+      aiManaged: false,
+      aiManual: false,
+      spectating: false,
+      joinedAt: Date.now(),
+      lastSeen: Date.now()
+    };
+    room.players.push(spectator);
+    room.updatedAt = Date.now();
+    broadcast(room);
+    json(res, 200, {
+      ok: true,
+      code: room.code,
+      token: spectator.token,
+      playerId: spectator.id,
+      role: 'spectator',
+      state: buildPublicState(room)
+    });
+    return;
+  }
   const limit = Math.min(MAX_PLAYERS, maxPlayersFor(room));
-  if (room.players.length >= limit) throw new HttpError(400, `当前棋盘最多 ${limit} 人，房间已满。`, 'FULL');
+  if (activeRoomPlayers(room).length >= limit) throw new HttpError(400, `当前棋盘最多 ${limit} 人，房间已满。`, 'FULL');
   const seat = nextSeat(room);
   if (seat < 0) throw new HttpError(400, '房间已满。', 'FULL');
   const profile = firstFreeIcon(room);
@@ -971,7 +1098,9 @@ async function handleJoin(req, res) {
     ready: false,
     online: false,
     isBot: false,
+    isSpectator: false,
     aiManaged: false,
+    aiManual: false,
     spectating: false,
     joinedAt: Date.now(),
     lastSeen: Date.now()
@@ -1209,7 +1338,7 @@ const botTimer = setInterval(() => {
   rooms.forEach((room) => {
     stepBotRoom(room);
   });
-}, 500);
+}, 1400);
 if (botTimer.unref) botTimer.unref();
 
 const turnTimer = setInterval(() => {

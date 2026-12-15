@@ -60,6 +60,8 @@
     tab: 'log',
     chatDraft: '',
     chatFocused: false,
+    chatSeenId: null,
+    chatRoom: null,
     helpSection: null,
     manualModal: null,
     modalSig: '',
@@ -342,12 +344,26 @@
     return Boolean(p && p.spectating);
   }
 
+  function isTrueSpectator() {
+    const s = ui.state;
+    return Boolean(s && Array.isArray(s.spectators) && s.spectators.some((v) => v.id === ui.meId));
+  }
+
+  function isSelfAiManaged() {
+    const p = me();
+    return Boolean(p && p.aiManaged && !p.isBot && !p.spectating);
+  }
+
+  function isPassiveSelf() {
+    return isSpectating() || isTrueSpectator() || isSelfAiManaged();
+  }
+
   function isMyTurn() {
-    return Boolean(ui.state && ui.state.game && ui.state.game.phase !== 'ended' && ui.state.game.turn.playerId === ui.meId && !isSpectating());
+    return Boolean(ui.state && ui.state.game && ui.state.game.phase !== 'ended' && ui.state.game.turn.playerId === ui.meId && !isPassiveSelf());
   }
 
   function aiDifficultyLabel(value) {
-    return { easy: '简单', standard: '标准', hard: '困难' }[value] || '标准';
+    return { easy: '简单', standard: '普通' }[value] || '普通';
   }
 
   function setActiveBoard(size) {
@@ -401,6 +417,20 @@
 
   function isNormalPhase(game) {
     return game && (game.phase === 'awaitRoll' || game.phase === 'awaitEnd') && !game.pending && !game.auction;
+  }
+
+  function bankAccessForMe(game) {
+    const normal = isNormalPhase(game);
+    const pendingActor = game && game.pending
+      ? (game.pending.debtorId || game.pending.playerId || null)
+      : null;
+    const otherPending = Boolean(game && game.pending && pendingActor !== ui.meId);
+    return {
+      normal,
+      otherPending,
+      auction: Boolean(game && game.phase === 'auction'),
+      all: normal || otherPending
+    };
   }
 
   function phaseLabel(game) {
@@ -1091,9 +1121,31 @@
     requestAnimationFrame(tick);
   }
 
+  function chatLatestId(chat) {
+    const list = Array.isArray(chat) ? chat : [];
+    return list.length ? Number(list[list.length - 1].id) || 0 : 0;
+  }
+
+  function chatUnreadCount() {
+    if (!ui.state) return 0;
+    if (ui.chatSeenId === null || ui.chatSeenId === undefined) return 0;
+    const chat = ui.state.chat || [];
+    return chat.filter((message) => message.id > ui.chatSeenId && message.fromId !== ui.meId).length;
+  }
+
+  function markChatSeen() {
+    if (!ui.state) return;
+    ui.chatSeenId = chatLatestId(ui.state.chat);
+  }
+
   function applyState(next, source) {
     if (!next) return;
-    if (next.players && ui.meId && !next.players.some((p) => p.id === ui.meId)) {
+    if (
+      next.players &&
+      ui.meId &&
+      !next.players.some((p) => p.id === ui.meId) &&
+      !(next.spectators || []).some((v) => v.id === ui.meId)
+    ) {
       leaveLocal('你已不在该房间中。');
       return;
     }
@@ -1135,6 +1187,16 @@
     }
     if (!sameRoom) ui.lastPositions = null;
     ui.state = next;
+    const chatLatest = chatLatestId(next.chat);
+    if (!prev || ui.chatRoom !== next.code || ui.chatSeenId === null || ui.chatSeenId === undefined) {
+      ui.chatRoom = next.code;
+      ui.chatSeenId = chatLatest;
+    } else if (
+      (ui.tab === 'chat' && next.game) ||
+      (ui.manualModal && ui.manualModal.type === 'chat')
+    ) {
+      ui.chatSeenId = chatLatest;
+    }
     ui.lastPositions = snapshotPositions(next);
     const pendingCard = next.game && next.game.pending && next.game.pending.type === 'card'
       ? next.game.pending.card.id
@@ -1251,7 +1313,7 @@
 
   async function sendAction(action, payload) {
     if (!ui.session) return { ok: false };
-    if (isSpectating() && action.startsWith('game.')) {
+    if (isPassiveSelf() && action.startsWith('game.')) {
       toast('观战中不能操作。', 'error');
       return { ok: false };
     }
@@ -1355,7 +1417,7 @@
     }
   }
 
-  async function onJoin() {
+  async function onJoin(spectate = false) {
     if (ui.busy) return;
     const code = cleanRoomCode($('#joinCode').value);
     const name = ($('#joinName').value || $('#createName').value).trim();
@@ -1367,7 +1429,7 @@
     ui.busy = true;
     setEntryBusy(true);
     try {
-      const data = await api('/api/join', { code, name, ...clientMeta() });
+      const data = await api('/api/join', { code, name, spectate: Boolean(spectate), ...clientMeta() });
       ui.meId = data.playerId;
       saveSession(data.code, data.token, data.playerId);
       if (name) saveJSON(NAME_KEY, name);
@@ -1375,6 +1437,7 @@
       updateURLRoom(data.code);
       connectStream();
       render();
+      if (data.role === 'spectator') toast('已作为观战者加入房间。', 'success');
       sfx('coin');
     } catch (err) {
       sfx('error');
@@ -1386,7 +1449,7 @@
   }
 
   function setEntryBusy(busy) {
-    ['#btnCreate', '#btnJoin'].forEach((selector) => {
+    ['#btnCreate', '#btnJoin', '#btnSpectate'].forEach((selector) => {
       const btn = $(selector);
       if (btn) btn.disabled = busy;
     });
@@ -1602,7 +1665,7 @@
     if (!g) return '';
     const target = nudgeTarget(g);
     if (!target || target.id === ui.meId || !target.online) return '';
-    if (isSpectating() || target.isBot || target.aiManaged) return '';
+    if (isPassiveSelf() || target.isBot || target.aiManaged) return '';
     const remain = Math.max(0, Math.ceil((ui.nudgeUntil - Date.now()) / 1000));
     return `<button class="nudge-btn${remain ? ' cooling' : ''}" type="button" data-act="nudge" data-id="${esc(target.id)}" ${remain ? 'disabled' : ''} title="催促 ${esc(target.name)}" aria-label="催促 ${esc(target.name)}">
       <span class="nudge-bell">🔔</span><span class="nudge-label">催一下</span><b class="nudge-cool">${remain ? `${remain}s` : ''}</b>
@@ -1628,6 +1691,8 @@
   function renderLobbyTopbar() {
     const s = ui.state;
     const host = s.players.find((p) => p.id === s.hostId);
+    const meP = me();
+    const chatUnread = chatUnreadCount();
     $('#lobbyTopbar').innerHTML = `
       <div class="topbar-left">
         <div class="brand compact"><span class="brand-mark">商</span><span class="brand-word"><strong>商海浮沉</strong><small>LOBBY</small></span></div>
@@ -1637,12 +1702,13 @@
       <div class="topbar-right">
         <button class="icon-btn theme-trigger" type="button" data-act="theme" title="切换界面主题" aria-label="切换界面主题"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"></circle><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor" stroke="none"></path></svg></button>
         ${languageChip()}
-        <button class="icon-btn chat-launch" type="button" data-act="openChat" title="聊天" aria-label="聊天">💬</button>
+        <button class="icon-btn chat-launch" type="button" data-act="openChat" title="聊天" aria-label="聊天">💬${chatUnread ? `<span class="tab-badge chat-icon-badge">${chatUnread}</span>` : ''}</button>
         <button class="icon-btn help-btn" type="button" data-act="help" title="游戏规则" aria-label="游戏规则"><b>?</b></button>
         ${connPill()}
         <details class="topbar-more">
           <summary class="icon-btn" title="更多" aria-label="更多">⋯</summary>
           <div class="more-menu">
+            ${meP && s.players.length > 1 ? '<button class="more-item" type="button" data-act="spectateLobby">转为观战</button>' : ''}
             ${s.hostId === ui.meId ? '<button class="more-item danger" type="button" data-act="closeRoom">关闭房间</button>' : ''}
             <button class="more-item" type="button" data-act="leave">离开</button>
           </div>
@@ -1653,6 +1719,7 @@
   function renderLobby() {
     const s = ui.state;
     const meP = me();
+    const trueSpectator = isTrueSpectator();
     const isHost = meP && meP.id === s.hostId;
     const players = s.players.slice().sort((a, b) => a.seat - b.seat);
     const seatCards = [];
@@ -1718,8 +1785,8 @@
     const aiSetting = `
       <div class="settings-row ai-setting">
         <label>人机强度 <span class="setting-range">开房后锁定</span></label>
-        ${settingOptions('aiDifficulty', ['easy', 'standard', 'hard'], s.aiDifficulty || 'standard', ['简单', '标准', '困难'], !isHost)}
-        <p class="setting-hint">简单只回应交易；标准会主动发起交易；困难会按局势更频繁地发起交易。</p>
+        ${settingOptions('aiDifficulty', ['easy', 'standard'], s.aiDifficulty || 'standard', ['简单', '普通'], !isHost)}
+        <p class="setting-hint">简单会主动凑齐街区；普通会贷款补现金、优先还欠息，并分散收购地产。</p>
       </div>`;
     const botRow = `
       <div class="lobby-bot-row">
@@ -1828,7 +1895,7 @@
             <span class="copy-link">${esc(inviteURL(s.code))}</span>
           </div>
           <div class="seat-grid">${seatCards.join('')}</div>
-          ${iconPicker}
+          ${trueSpectator ? '' : iconPicker}
         </section>
 
         <aside class="lobby-side">
@@ -1863,6 +1930,14 @@
               ` : '<p class="host-hint" style="text-align:center">等待房主开局…</p>'}
             </div>
           </section>
+          ${(s.spectators || []).length ? `
+          <section class="lobby-card spectator-card">
+            <h3>观战</h3>
+            <p class="card-sub">${(s.spectators || []).length} 人正在观战，不占玩家座位。</p>
+            <div class="lobby-spectator-list">
+              ${(s.spectators || []).map((v) => `<span ${v.online ? '' : 'class="offline"'}>${esc(v.name)}</span>`).join('')}
+            </div>
+          </section>` : ''}
         </aside>
       </div>`;
     syncCapsuleSliders();
@@ -1899,7 +1974,9 @@
     const s = ui.state;
     const g = s.game;
     const cp = currentPlayer();
-    const spectating = isSpectating();
+    const spectating = isSpectating() || isTrueSpectator();
+    const selfManaged = isSelfAiManaged();
+    const spectatorCount = (s.spectators || []).filter((v) => v.online).length;
     const roundText = g.settings.winMode === 'rounds'
       ? `第 ${g.round} / ${g.settings.roundLimit} 轮`
       : `第 ${g.round} 轮`;
@@ -1918,13 +1995,14 @@
       </div>
       <div class="topbar-center">
         ${roomChip()}
-        <span class="top-meta round-meta">${spectating ? '观战中' : (ended ? '牌局结束' : `轮到 ${esc(cp ? cp.name : '—')}`)}</span>
+        <span class="top-meta round-meta">${spectating ? '观战中' : selfManaged ? 'AI托管中' : (ended ? '牌局结束' : `轮到 ${esc(cp ? cp.name : '—')}`)}</span>
         ${nudgeButtonHTML()}
       </div>
       <div class="topbar-right">
         <button class="icon-btn theme-trigger" type="button" data-act="theme" title="切换界面主题" aria-label="切换界面主题"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"></circle><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor" stroke="none"></path></svg></button>
         ${languageChip()}
         <button class="icon-btn help-btn" type="button" data-act="help" title="游戏规则" aria-label="游戏规则"><b>?</b></button>
+        ${spectatorCount > 0 ? `<span class="spectator-chip" title="当前观战人数"><span aria-hidden="true">👁</span><b>${spectatorCount}</b></span>` : ''}
         ${connPill()}
         ${ended ? '<button class="btn btn-primary btn-sm" type="button" data-act="showResult">结果</button>' : ''}
         <details class="topbar-more">
@@ -1932,6 +2010,11 @@
           <div class="more-menu">
             <button class="more-item ${ui.focus ? 'active' : ''}" type="button" data-act="focus">${ui.focus ? '退出专注' : '专注棋盘'}</button>
             <button class="more-item ${ui.sound ? 'active' : ''}" type="button" data-act="sound">${ui.sound ? '关闭音效' : '开启音效'}</button>
+            ${me() && !isSpectating() && !isTrueSpectator() && !ended && !me().bankrupt ? (
+              selfManaged
+                ? '<button class="more-item" type="button" data-act="resumeControl">收回操作</button>'
+                : '<button class="more-item" type="button" data-act="takeoverSelf">交给 AI 托管</button>'
+            ) : ''}
             ${s.hostId === ui.meId ? '<button class="more-item danger" type="button" data-act="closeRoom">关闭房间</button>' : ''}
           </div>
         </details>
@@ -2079,7 +2162,7 @@
         <div class="tile-body">
           <span class="tile-icon">税</span>
           <span class="tile-name">${esc(tile.name)}</span>
-          <span class="tile-price">${money(tile.amount)}</span>
+          <span class="tile-price">${tile.taxRate ? `${Math.round(Number(tile.taxRate) * 100)}% 资产` : money(tile.amount)}</span>
         </div>`;
     }
     return `<div class="tile-body"><span class="tile-name">${esc(tile.name)}</span></div>`;
@@ -2275,12 +2358,12 @@
       } else {
         actionText = '等待下一步行动。';
       }
-      if (s.hostId === ui.meId && cp && !cp.online && !isSpectating() && (g.phase === 'awaitRoll' || g.phase === 'awaitEnd')) {
+      if (s.hostId === ui.meId && cp && !cp.online && !isPassiveSelf() && (g.phase === 'awaitRoll' || g.phase === 'awaitEnd')) {
         buttons.push('<button class="btn btn-ghost" type="button" data-act="hostSkip">跳过离线玩家</button>');
       }
     }
 
-    if (!buttons.length && g.phase !== 'ended' && !isSpectating()) {
+    if (!buttons.length && g.phase !== 'ended' && !isPassiveSelf()) {
       if (g.phase === 'auction') buttons.push('<button class="btn btn-ghost" type="button" data-act="showAuction">查看拍卖</button>');
     }
 
@@ -2390,8 +2473,18 @@
     const jailRounds = Math.max(1, Number(g.settings.jailRounds) || 1);
     const oldLog = $('[data-log-body]');
     const logAtBottom = oldLog ? oldLog.scrollHeight - oldLog.scrollTop - oldLog.clientHeight < 40 : true;
+    const trueSpectator = isTrueSpectator();
+    if (trueSpectator && !['log', 'chat'].includes(ui.tab)) ui.tab = 'log';
     const incomingTrades = (g.trades || []).filter((trade) => trade.toId === ui.meId);
     const tradeBadge = incomingTrades.length ? `<span class="tab-badge">${incomingTrades.length}</span>` : '';
+    const chatBadgeCount = chatUnreadCount();
+    const chatBadge = chatBadgeCount ? `<span class="tab-badge">${chatBadgeCount}</span>` : '';
+    const spectatorList = (s.spectators || []).filter((v) => v.online);
+    const spectatorPanel = spectatorList.length ? `
+      <div class="side-observers">
+        <span class="side-observers-title">👁 观战 ${spectatorList.length}</span>
+        <div class="side-observers-names">${spectatorList.map((v) => `<span>${esc(v.name)}</span>`).join('')}</div>
+      </div>` : '';
     const players = s.players.slice().sort((a, b) => a.seat - b.seat);
     const playerRows = players.map((p) => {
       const props = ownedProps(p.id).length;
@@ -2414,7 +2507,7 @@
       if (!p.online) tagBits.push('<span>离线</span>');
       const tagLine = tagBits.length ? `<div class="player-tag-line">${tagBits.join('')}</div>` : '';
       const remain = Math.max(0, Math.ceil((ui.nudgeUntil - Date.now()) / 1000));
-      const canNudge = p.online && p.id !== ui.meId && !p.bankrupt && !p.isBot && !p.aiManaged && !isSpectating();
+      const canNudge = p.online && p.id !== ui.meId && !p.bankrupt && !p.isBot && !p.aiManaged && !isPassiveSelf();
       const nudgeBell = canNudge
         ? `<button class="nudge-btn player-nudge${remain ? ' cooling' : ''}" type="button" data-act="nudge" data-id="${esc(p.id)}" ${remain ? 'disabled' : ''} title="催一下" aria-label="催一下 ${esc(p.name)}"><span class="nudge-bell">🔔</span><b class="nudge-cool">${remain ? `${remain}s` : ''}</b></button>`
         : '';
@@ -2472,19 +2565,20 @@
       <section class="panel side-players">
         <div class="side-head"><span class="side-title">牌桌</span><span class="side-sub">${g.phase === 'ended' ? 'FINAL' : `ROUND ${g.round}`}</span></div>
         <div class="player-list">${playerRows}</div>
+        ${spectatorPanel}
       </section>
-      ${dueCapsule}
+      ${trueSpectator ? '' : dueCapsule}
       <section class="panel side-tabs">
-        <div class="tabs-head" data-slider data-slider-key="sidebar-tabs">
+        <div class="tabs-head ${trueSpectator ? 'tabs-head--spectator' : ''}" data-slider data-slider-key="sidebar-tabs">
           <span class="capsule-thumb" aria-hidden="true"></span>
           <button class="tab-btn ${ui.tab === 'log' ? 'active' : ''}" type="button" data-act="tab" data-tab="log">动态</button>
-          <button class="tab-btn ${ui.tab === 'trade' ? 'active' : ''}" type="button" data-act="tab" data-tab="trade">交易${tradeBadge}</button>
-          <button class="tab-btn ${ui.tab === 'assets' ? 'active' : ''}" type="button" data-act="tab" data-tab="assets">资产</button>
-          <button class="tab-btn ${ui.tab === 'bank' ? 'active' : ''}" type="button" data-act="tab" data-tab="bank">银行</button>
-          <button class="tab-btn ${ui.tab === 'chat' ? 'active' : ''}" type="button" data-act="tab" data-tab="chat">聊天</button>
+          ${trueSpectator ? '' : `<button class="tab-btn ${ui.tab === 'trade' ? 'active' : ''}" type="button" data-act="tab" data-tab="trade">交易${tradeBadge}</button>`}
+          ${trueSpectator ? '' : `<button class="tab-btn ${ui.tab === 'assets' ? 'active' : ''}" type="button" data-act="tab" data-tab="assets">资产</button>`}
+          ${trueSpectator ? '' : `<button class="tab-btn ${ui.tab === 'bank' ? 'active' : ''}" type="button" data-act="tab" data-tab="bank">银行</button>`}
+          <button class="tab-btn ${ui.tab === 'chat' ? 'active' : ''}" type="button" data-act="tab" data-tab="chat">聊天${chatBadge}</button>
         </div>
         <div class="tab-body ${ui.tab === 'chat' ? 'chat-mode' : ''}" data-log-body>${tabContent}</div>
-        ${ui.tab === 'log' ? `<div class="side-dashboard-wrap">${logDashboardHTML()}</div>` : ''}
+        ${ui.tab === 'log' && !trueSpectator ? `<div class="side-dashboard-wrap">${logDashboardHTML()}</div>` : ''}
       </section>
       <div class="side-footer"><span>房间 ${esc(s.code)}</span><span>${phaseLabel(g)}</span>${s.hostId === ui.meId ? '<button class="side-rule-btn danger" type="button" data-act="closeRoom">关闭房间</button>' : ''}<button class="side-rule-btn" type="button" data-act="theme">主题</button><button class="side-rule-btn" type="button" data-act="help">规则</button></div>`;
 
@@ -2535,21 +2629,13 @@
           <button type="button" data-act="logFilterClear">清空</button>
         </div>
       </details>`;
-    const preset = BOARD_PRESETS[g.settings.boardSize] || BOARD_PRESETS.large;
-    const setupBlock = `
-      <div class="log-setup">
-        <div><span>本局棋盘</span><b>${preset.name} · ${preset.tiles} 格</b></div>
-        <div><span>城市地产</span><b>${preset.cityCount} 处</b></div>
-        <div><span>银行准备金</span><b>${money(g.settings.bankReserve)}</b></div>
-        <div><span>机会 / 命运</span><b>${preset.chanceCount} / ${preset.fateCount}</b></div>
-      </div>`;
-    if (!logs.length) return `${filterBlock}<div class="empty-note"><b>${activeCount ? '没有符合筛选的日志' : '牌局尚未开始'}</b>${activeCount ? '换一个玩家或类别试试。' : '投掷骰子，开启你的商业版图。'}</div>${setupBlock}`;
+    if (!logs.length) return `${filterBlock}<div class="empty-note"><b>${activeCount ? '没有符合筛选的日志' : '牌局尚未开始'}</b>${activeCount ? '换一个玩家或类别试试。' : '投掷骰子，开启你的商业版图。'}</div>`;
     return `${filterBlock}<div class="log-list">${logs.map((entry) => `
       <div class="log-item ${esc(entry.type)}">
         <span class="log-ico">${esc(logIcon(entry.type))}</span>
         <span class="log-txt">${esc(entry.text)}</span>
         <span class="log-time">${timeText(entry.ts)}</span>
-      </div>`).join('')}</div>${setupBlock}`;
+      </div>`).join('')}</div>`;
   }
 
   function logDashboardHTML() {
@@ -2584,7 +2670,8 @@
     const g = s.game;
     const p = me();
     const bank = g.bank || { liquidity: 0, depositRate: 0.02, loanRate: 0.05, deposits: 0, loans: 0, utilization: 0 };
-    const normalBank = isNormalPhase(g);
+    const bankAccess = bankAccessForMe(g);
+    const normalBank = bankAccess.all;
     const auctionBank = g.phase === 'auction';
     const canBank = normalBank || auctionBank;
     const bankAssets = BOARD.filter((tile) => g.properties[tile.i] && g.properties[tile.i].bankOwned);
@@ -2663,9 +2750,11 @@
       const author = playerById(message.fromId);
       const mine = message.fromId === ui.meId;
       const color = author ? author.color : '#7b8c82';
-      const emoji = author ? author.emoji : '●';
+      const emoji = author ? author.emoji : '';
       return `<div class="chat-msg ${mine ? 'mine' : ''}">
-        <span class="chat-avatar" style="--player-color:${esc(color)}">${esc(emoji)}</span>
+        ${author
+          ? `<span class="chat-avatar" style="--player-color:${esc(color)}">${esc(emoji)}</span>`
+          : '<span class="chat-avatar chat-avatar-none" aria-hidden="true"></span>'}
         <div class="chat-bubble">
           <div class="chat-meta"><b>${esc(message.name || (author ? author.name : '玩家'))}</b><time>${chatTime(message.at)}</time></div>
           <p>${esc(message.text || '')}</p>
@@ -2752,7 +2841,7 @@
     const p = me();
     const trades = Array.isArray(g.trades) ? g.trades : [];
     const anotherPlayer = s.players.some((item) => !item.bankrupt && item.id !== ui.meId);
-    const canStart = Boolean(p && !p.bankrupt && anotherPlayer && g.phase !== 'ended' && !isSpectating());
+    const canStart = Boolean(p && !p.bankrupt && anotherPlayer && g.phase !== 'ended' && !isPassiveSelf());
     const busy = Boolean(
       (g.pending && (g.pending.playerId === ui.meId || g.pending.debtorId === ui.meId)) ||
       (g.auction && g.auction.turnId === ui.meId)
@@ -2765,7 +2854,7 @@
       const incoming = trade.toId === ui.meId;
       const outgoing = trade.fromId === ui.meId;
       let actions = '';
-      if (!isSpectating()) {
+      if (!isPassiveSelf()) {
         if (incoming) {
           actions = `
             <button class="btn btn-primary btn-sm" type="button" data-act="tradeAccept" data-id="${esc(trade.id)}" ${busy ? 'disabled' : ''}>接受交易</button>
@@ -2796,8 +2885,8 @@
         ? `${tradeCards}<p class="trade-note">可同时存在多笔待处理交易；同一块地产只能出现在一笔交易中。邀请有效期约 2 轮。</p>`
         : '<div class="empty-note" style="padding:18px 10px 8px"><b>谈判桌上见</b>任何玩家都可以在任意回合发起交易，用现金和地产交换你需要的街区。可同时保留多笔待回应邀请。</div>'
       }
-      ${trades.length && busy && !isSpectating() ? '<p class="trade-note">你当前有待处理的购买、付款、卡牌或拍卖事项，处理完毕后才能接受交易。</p>' : ''}
-      ${isSpectating() ? '<p class="trade-note">观战中：交易由 AI 托管处理。</p>' : ''}
+      ${trades.length && busy && !isPassiveSelf() ? '<p class="trade-note">你当前有待处理的购买、付款、卡牌或拍卖事项，处理完毕后才能接受交易。</p>' : ''}
+      ${isPassiveSelf() ? '<p class="trade-note">当前由 AI 托管或正在观战：交易由 AI 处理。</p>' : ''}
     </div>`;
   }
 
@@ -2881,7 +2970,7 @@
       if (ui.gameoverDismissed) return null;
       return { type: 'gameover', key: `gameover:${g.winnerId}:${g.endReason}:${g.bankWon ? 'bank' : 'player'}` };
     }
-    if (isSpectating()) return null;
+    if (isPassiveSelf()) return null;
     if (g.pending && g.pending.type === 'card') {
       return { type: 'card', key: `card:${g.pending.card.id}:${g.pending.playerId}:${g.pending.revealed ? '1' : '0'}` };
     }
@@ -3804,9 +3893,10 @@
       repay: { title: '偿还贷款', hint: '还款优先冲抵欠息，再冲抵本金；本金可以继续欠着，不会被强制平账。欠息按 5% 计罚。', action: 'bankRepay', min: 1, step: 1 }
     }[mode] || {};
     const max = Math.max(0, Math.floor(bankMaxFor(mode)));
+    const access = bankAccessForMe(g);
     const auctionBank = g.phase === 'auction' && ['withdraw', 'borrow'].includes(mode);
-    const disabled = max < modeMeta.min || (!['awaitRoll', 'awaitEnd'].includes(g.phase) && !auctionBank) || Boolean(g.pending) || (Boolean(g.auction) && !auctionBank);
-    const bankNormal = ['awaitRoll', 'awaitEnd'].includes(g.phase) && !g.pending && !g.auction;
+    const bankNormal = access.all;
+    const disabled = max < modeMeta.min || (!bankNormal && !auctionBank);
     const arrearsQuick = (p.arrears || 0) > 0
       ? `<div class="bank-arrears-quick">
           <button class="btn btn-ghost btn-sm" type="button" data-act="bankPayArrears" ${bankNormal && p.cash + (p.deposit || 0) >= p.arrears ? '' : 'disabled'}>一键还清欠息 <b>${money(p.arrears)}</b></button>
@@ -4296,7 +4386,7 @@
           </section>
           <section class="help-section">
             <h4><i>05</i> 机会、命运与特殊格</h4>
-            <p>机会 / 命运各 28 张，包含现金奖励、罚款、移动、修缮、全员分红、出狱卡与牢狱之灾。不同尺寸的棋盘会放置不同数量的机会 / 命运格；城市税、奢侈税以及部分罚单/税费卡牌会进入「免费停车」奖池，建筑修缮费不会进入奖池。免费停车场底池保底 ¥500，领取后重置为 ¥500；落在免费停车格可领取全部奖池，但下一次自己的回合不能投骰子（仍可管理资产后结束回合）。通过卡牌进入免费停车场也会触发休息。</p>
+            <p>机会 / 命运各 28 张，包含现金奖励、罚款、移动、修缮、全员分红、出狱卡与牢狱之灾。不同尺寸的棋盘会放置不同数量的机会 / 命运格；城市税、奢侈税按当前总资产的 5% 计税，并与部分罚单/税费卡牌一起进入「免费停车」奖池，建筑修缮费不会进入奖池。免费停车场底池保底 ¥500，领取后重置为 ¥500；落在免费停车格可领取全部奖池，但下一次自己的回合不能投骰子（仍可管理资产后结束回合）。通过卡牌进入免费停车场也会触发休息。</p>
             <p>公用事业（电力公司、自来水厂）除正常租金外，每轮还会为业主带来 <b>每处 ¥300</b> 的经营收益；拥有两处可叠加。</p>
           </section>
           <section class="help-section">
@@ -4483,6 +4573,7 @@
     if (act === 'tab') {
       ui.tab = el.dataset.tab || 'log';
       ui.chatFocused = ui.tab === 'chat';
+      if (ui.chatFocused) markChatSeen();
       renderSidebar();
       sfx('click');
       return;
@@ -4499,6 +4590,21 @@
       if (ui.sound) sfx('click');
       toast(ui.sound ? '音效已开启。' : '音效已静音。', ui.sound ? 'success' : '');
       render();
+      return;
+    }
+    if (act === 'takeoverSelf') {
+      sfx('click');
+      sendAction('ai.takeover');
+      return;
+    }
+    if (act === 'resumeControl') {
+      sfx('click');
+      sendAction('ai.resume');
+      return;
+    }
+    if (act === 'spectateLobby') {
+      sfx('click');
+      sendAction('lobby.spectate');
       return;
     }
     if (act === 'focus') {
@@ -4929,7 +5035,8 @@
       const g = ui.state.game;
       const requested = el.dataset.mode || 'deposit';
       const auctionBank = g.phase === 'auction' && ['withdraw', 'borrow'].includes(requested);
-      if (!isNormalPhase(g) && !auctionBank) {
+      const access = bankAccessForMe(g);
+      if (!access.all && !auctionBank) {
         toast('请先处理完当前事项，再前往银行。', 'error');
         return;
       }
@@ -4961,7 +5068,9 @@
     }
     if (act === 'openChat') {
       ui.chatFocused = true;
+      markChatSeen();
       openManualModal('chat');
+      if (ui.state && !ui.state.game) renderLobbyTopbar();
       sfx('click');
       return;
     }
@@ -5072,6 +5181,7 @@
       return;
     }
     if (act === 'tile') {
+      if (isTrueSpectator()) return;
       if (decisionForState()) return;
       const index = Number(el.dataset.index);
       openManualModal('tile', { index });
@@ -5280,7 +5390,8 @@
     });
 
     $('#btnCreate').addEventListener('click', onCreate);
-    $('#btnJoin').addEventListener('click', onJoin);
+    $('#btnJoin').addEventListener('click', () => onJoin(false));
+    $('#btnSpectate').addEventListener('click', () => onJoin(true));
     ['#createName', '#joinName', '#joinCode'].forEach((selector) => {
       const input = $(selector);
       input.addEventListener('keydown', (event) => {

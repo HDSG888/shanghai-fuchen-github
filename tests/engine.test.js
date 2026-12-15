@@ -180,7 +180,8 @@ test('双骰奖励与连续三次双骰入狱', () => {
   assert.equal(game.phase, 'awaitRoll');
   assert.equal(game.turn.extraRoll, true);
   assert.equal(player(game, 'a').position, 4);
-  assert.equal(game.freeParkingPot, 2500);
+  // 初始奖池 ¥500 + 城市税 5% × 初始总资产 ¥15,000 = ¥1,250。
+  assert.equal(game.freeParkingPot, 1250);
   perform(game, 'a', 'roll', {}, [1, 1]);
   assert.equal(game.pending.type, 'purchase');
   perform(game, 'a', 'buy');
@@ -1070,35 +1071,59 @@ test('多笔交易可以按编号分别拒绝或取消', () => {
   assert.equal(game.trades.length, 0);
 });
 
-test('三档人机的交易主动性不同', () => {
-  const standardGame = makeGame(2);
+test('两档人机的交易主动性不同', () => {
+  const easyGame = makeGame(2);
   const groups = new Map();
-  standardGame.board.forEach((tile) => {
+  easyGame.board.forEach((tile) => {
     if (tile.type !== 'property') return;
     if (!groups.has(tile.group)) groups.set(tile.group, []);
     groups.get(tile.group).push(tile);
   });
   const group = [...groups.values()].find((tiles) => tiles.length >= 3);
   group.forEach((tile, index) => {
-    standardGame.properties[tile.i].ownerId = index === group.length - 1 ? 'b' : 'a';
+    easyGame.properties[tile.i].ownerId = index === group.length - 1 ? 'b' : 'a';
   });
-  assert.ok(BotAI.chooseTradeProposal(standardGame, 'a', 'standard'));
-  assert.equal(BotAI.chooseTradeProposal(standardGame, 'a', 'easy'), null);
+  assert.ok(BotAI.chooseTradeProposal(easyGame, 'a', 'easy'));
+  assert.ok(BotAI.chooseTradeProposal(easyGame, 'a', 'standard'));
 
-  const hardGame = makeGame(2);
-  const hardGroups = new Map();
-  hardGame.board.forEach((tile) => {
+  const standardGame = makeGame(2);
+  const standardGroups = new Map();
+  standardGame.board.forEach((tile) => {
     if (tile.type !== 'property') return;
-    if (!hardGroups.has(tile.group)) hardGroups.set(tile.group, []);
-    hardGroups.get(tile.group).push(tile);
+    if (!standardGroups.has(tile.group)) standardGroups.set(tile.group, []);
+    standardGroups.get(tile.group).push(tile);
   });
-  const hardTiles = [...hardGroups.values()].find((tiles) => tiles.length >= 3);
-  hardTiles.forEach((tile, index) => {
-    hardGame.properties[tile.i].ownerId = index === 0 ? 'a' : index === 1 ? 'b' : null;
+  const standardTiles = [...standardGroups.values()].find((tiles) => tiles.length >= 3);
+  standardTiles.forEach((tile, index) => {
+    standardGame.properties[tile.i].ownerId = index === 0 ? 'a' : index === 1 ? 'b' : null;
   });
-  // 只有一块地属于 A 时，标准档不会为「凑齐街区」报价，困难档会根据局势主动尝试。
-  assert.equal(BotAI.chooseTradeProposal(hardGame, 'a', 'standard'), null);
-  assert.ok(BotAI.chooseTradeProposal(hardGame, 'a', 'hard'));
+  // 简单档只做「差一块就成套」的报价；普通档会主动分散收购。
+  assert.equal(BotAI.chooseTradeProposal(standardGame, 'a', 'easy'), null);
+  assert.ok(BotAI.chooseTradeProposal(standardGame, 'a', 'standard'));
+});
+
+test('普通人机会用贷款补足购买并优先偿还欠息', () => {
+  const game = makeGame(2);
+  const tile = game.board.find((item) => item.type === 'property' && !game.properties[item.i].ownerId);
+  const a = player(game, 'a');
+  a.cash = 100;
+  game.phase = 'purchase';
+  game.turn.playerId = 'a';
+  game.pending = { type: 'purchase', playerId: 'a', tileIndex: tile.i };
+  const buy = BotAI.chooseAction(game, 'a', 'standard');
+  assert.equal(buy.action, 'buy');
+  assert.ok(['loan', 'mixed', 'deposit'].includes(buy.payload.funding));
+
+  const debtGame = makeGame(2);
+  const debtor = player(debtGame, 'a');
+  debtor.cash = 1000;
+  debtor.deposit = 1000;
+  debtor.arrears = 700;
+  debtGame.phase = 'awaitEnd';
+  debtGame.turn.playerId = 'a';
+  debtGame.turn.hasRolled = true;
+  const pay = BotAI.chooseAction(debtGame, 'a', 'standard');
+  assert.equal(pay.action, 'bankPayArrears');
 });
 
 test('人机会按估值回应交易', () => {
@@ -1123,6 +1148,30 @@ test('人机会按估值回应交易', () => {
   game.trades[0].giveCash = Math.floor(value * 0.7);
   const reject = BotAI.chooseTradeResponse(game, 'b', 'easy');
   assert.equal(reject.action, 'tradeReject');
+});
+
+test('城市税按当前总资产的 5% 计税', () => {
+  const game = makeGame(2);
+  const a = player(game, 'a');
+  a.position = 0;
+  a.cash = 15000;
+  a.deposit = 0;
+  const before = a.cash;
+  perform(game, 'a', 'roll', {}, [2, 2]);
+  assert.equal(a.cash, before - 750);
+  assert.ok(game.log.some((entry) => /按总资产 5% 缴纳城市税/.test(entry.text)));
+});
+
+test('其他玩家处理决策时仍可办理银行业务', () => {
+  const game = makeGame(2);
+  const tile = game.board.find((item) => item.type === 'property');
+  game.phase = 'purchase';
+  game.pending = { type: 'purchase', playerId: 'a', tileIndex: tile.i };
+  const b = player(game, 'b');
+  const before = b.cash;
+  perform(game, 'b', 'bankDeposit', { amount: 1000 });
+  assert.equal(b.cash, before - 1000);
+  assert.throws(() => perform(game, 'a', 'bankDeposit', { amount: 1000 }), /当前阶段无法办理银行业务/);
 });
 
 test('非法操作被拒绝', () => {

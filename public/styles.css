@@ -1779,6 +1779,49 @@ a { color: inherit; }
   font-size: 7px;
   vertical-align: 1px;
 }
+.chat-launch { position: relative; }
+.chat-avatar-none { visibility: hidden; }
+.chat-launch .chat-icon-badge {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  margin-left: 0;
+  box-shadow: 0 0 0 2px var(--t-topbar-chip, rgba(255, 255, 255, .1));
+}
+#btnSpectate { margin-top: 8px; }
+.spectator-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid color-mix(in srgb, var(--glass-edge) 64%, transparent);
+  border-radius: 999px;
+  color: var(--t-topbar-muted, rgba(244, 236, 218, .85));
+  background: color-mix(in srgb, var(--t-topbar-chip, rgba(255, 255, 255, .08)) 80%, transparent);
+  font-size: 10px;
+  flex: none;
+}
+.spectator-chip b { color: var(--t-topbar-gold, #d6b46a); font-size: 11px; }
+.side-observers {
+  margin-top: 7px;
+  padding: 6px 7px;
+  border: 1px solid rgba(25, 51, 46, .1);
+  border-radius: 9px;
+  background: rgba(255, 255, 255, .22);
+}
+.side-observers-title { display: block; color: #5f7265; font-size: 8px; font-weight: 800; letter-spacing: .05em; }
+.side-observers-names { display: flex; flex-wrap: wrap; gap: 4px 7px; margin-top: 3px; color: #7a6d58; font-size: 8px; }
+.lobby-spectator-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.lobby-spectator-list span {
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: rgba(25, 51, 46, .07);
+  color: #4d6156;
+  font-size: 10px;
+}
+.lobby-spectator-list span.offline { opacity: .45; }
+.spectator-card h3 { color: #2f4f42; }
 .tab-body { position: relative; z-index: 1; flex: 1; min-height: 0; overflow: auto; padding: 10px 12px 12px; }
 .log-standings {
   margin-bottom: 12px;
