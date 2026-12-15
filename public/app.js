@@ -89,6 +89,11 @@
     focusOwnerId: null,
     focusPreviewId: null,
     tradePrefill: null,
+    sidebarPointerDown: false,
+    sidebarPointerGrace: false,
+    sidebarGraceTimer: null,
+    sidebarRenderQueued: false,
+    sidebarRenderedTab: null,
     smallBoardClicks: 0,
     smallBoardClickAt: 0,
     smallBoardRoom: null,
@@ -1237,7 +1242,10 @@
       });
       turnChanged = Boolean(prev.game.turn && next.game.turn && prev.game.turn.playerId !== next.game.turn.playerId);
     }
-    if (!sameRoom) ui.lastPositions = null;
+    if (!sameRoom) {
+      ui.lastPositions = null;
+      ui.sidebarRenderedTab = null;
+    }
     ui.state = next;
     if (!next.game) {
       ui.focusOwnerId = null;
@@ -1311,7 +1319,7 @@
     if (latestTradeNo > (ui.lastTradeId || 0)) {
       const freshIncoming = trades.filter((trade) => (Number(String(trade.id).replace(/\D/g, '')) || 0) > (ui.lastTradeId || 0) && trade.toId === ui.meId);
       ui.lastTradeId = latestTradeNo;
-      if (freshIncoming.length) {
+      if (freshIncoming.length && !isPassiveSelf()) {
         ui.tab = 'trade';
         const latest = freshIncoming[freshIncoming.length - 1];
         toast(`${playerById(latest.fromId)?.name || '对手'} 发来了${freshIncoming.length > 1 ? ` ${freshIncoming.length} 笔` : '一笔'}交易邀请，可在「交易」页回应。`);
@@ -1705,6 +1713,10 @@
     return `<span class="top-meta"><i class="conn-dot ${ui.connected ? '' : 'off'}"></i>${ui.connected ? '在线' : '连接中'}</span>`;
   }
 
+  function eyeIconHTML() {
+    return '<svg class="eye-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M2.5 12S6 5.8 12 5.8 21.5 12 21.5 12 18 18.2 12 18.2 2.5 12 2.5 12Z"></path><circle cx="12" cy="12" r="3.2"></circle></svg>';
+  }
+
   function roomChip() {
     return `<div class="room-chip"><span>房间</span><strong>${esc(ui.state.code)}</strong><button type="button" data-act="copyInvite">复制邀请</button></div>`;
   }
@@ -2058,7 +2070,7 @@
         <button class="icon-btn theme-trigger" type="button" data-act="theme" title="切换界面主题" aria-label="切换界面主题"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"></circle><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor" stroke="none"></path></svg></button>
         ${languageChip()}
         <button class="icon-btn help-btn" type="button" data-act="help" title="游戏规则" aria-label="游戏规则"><b>?</b></button>
-        ${spectatorCount > 0 ? `<span class="spectator-chip" title="当前观战人数"><span aria-hidden="true">👁</span><b>${spectatorCount}</b></span>` : ''}
+        <span class="spectator-chip" title="当前观战人数" aria-label="当前观战人数 ${spectatorCount}">${eyeIconHTML()}<b>${spectatorCount}</b></span>
         ${connPill()}
         ${ended ? '<button class="btn btn-primary btn-sm" type="button" data-act="showResult">结果</button>' : ''}
         <details class="topbar-more">
@@ -2527,6 +2539,11 @@
   }
 
   function renderSidebar() {
+    if (ui.sidebarPointerDown || ui.sidebarPointerGrace) {
+      ui.sidebarRenderQueued = true;
+      return;
+    }
+    ui.sidebarRenderQueued = false;
     const s = ui.state;
     const g = s.game;
     const chatWasFocused = Boolean(document.activeElement && document.activeElement.matches && document.activeElement.matches('[data-chat-input]'));
@@ -2534,7 +2551,11 @@
     const meP = me();
     const jailRounds = Math.max(1, Number(g.settings.jailRounds) || 1);
     const oldLog = $('[data-log-body]');
-    const logAtBottom = oldLog ? oldLog.scrollHeight - oldLog.scrollTop - oldLog.clientHeight < 40 : true;
+    const oldTabScrollTop = oldLog ? oldLog.scrollTop : 0;
+    const sameSidebarTab = ui.sidebarRenderedTab === ui.tab;
+    const logAtBottom = sameSidebarTab && ui.tab === 'log' && oldLog
+      ? oldLog.scrollHeight - oldLog.scrollTop - oldLog.clientHeight < 40
+      : true;
     const trueSpectator = isTrueSpectator();
     if (trueSpectator && !['log', 'chat'].includes(ui.tab)) ui.tab = 'log';
     const incomingTrades = (g.trades || []).filter((trade) => trade.toId === ui.meId);
@@ -2544,7 +2565,7 @@
     const spectatorList = (s.spectators || []).filter((v) => v.online);
     const spectatorPanel = spectatorList.length ? `
       <div class="side-observers">
-        <span class="side-observers-title">👁 观战 ${spectatorList.length}</span>
+        <span class="side-observers-title">${eyeIconHTML()}<span>观战 ${spectatorList.length}</span></span>
         <div class="side-observers-names">${spectatorList.map((v) => `<span>${esc(v.name)}</span>`).join('')}</div>
       </div>` : '';
     const players = s.players.slice().sort((a, b) => a.seat - b.seat);
@@ -2644,10 +2665,15 @@
       </section>
       <div class="side-footer"><span>房间 ${esc(s.code)}</span><span>${phaseLabel(g)}</span>${s.hostId === ui.meId ? '<button class="side-rule-btn danger" type="button" data-act="closeRoom">关闭房间</button>' : ''}<button class="side-rule-btn" type="button" data-act="theme">主题</button><button class="side-rule-btn" type="button" data-act="help">规则</button></div>`;
 
-    if (ui.tab === 'log' && logAtBottom) {
-      const body = $('[data-log-body]');
-      if (body) body.scrollTop = body.scrollHeight;
+    const newTabBody = $('[data-log-body]');
+    if (newTabBody) {
+      if (ui.tab === 'log') {
+        newTabBody.scrollTop = sameSidebarTab && !logAtBottom ? oldTabScrollTop : newTabBody.scrollHeight;
+      } else if (ui.tab !== 'chat' && sameSidebarTab) {
+        newTabBody.scrollTop = oldTabScrollTop;
+      }
     }
+    ui.sidebarRenderedTab = ui.tab;
     if (ui.tab === 'chat') {
       if (chatWasFocused) ui.chatFocused = true;
       requestAnimationFrame(() => {
@@ -3058,6 +3084,9 @@
     if (ui.motionLock) return;
     const chatWasFocused = Boolean(document.activeElement && document.activeElement.matches && document.activeElement.matches('[data-chat-input]'));
     const root = $('#modalRoot');
+    const oldModalBody = root.querySelector('.modal-body');
+    const oldModalScrollTop = oldModalBody ? oldModalBody.scrollTop : 0;
+    const oldManualType = ui.manualModal ? ui.manualModal.type : null;
     if (!ui.state) {
       if (ui.manualModal && ui.manualModal.type === 'help') {
         root.innerHTML = helpModal();
@@ -3124,6 +3153,10 @@
     ui.modalSig = sig;
     ui.forceModal = false;
     root.innerHTML = modalFor(manual.type, manual.payload);
+    if (oldManualType === manual.type && manual.type !== 'chat') {
+      const newModalBody = root.querySelector('.modal-body');
+      if (newModalBody) newModalBody.scrollTop = oldModalScrollTop;
+    }
     if (manual.type === 'help') setupHelpTabs();
     if (manual.type === 'chat') {
       if (chatWasFocused) ui.chatFocused = true;
@@ -5495,6 +5528,45 @@
     });
   });
   document.addEventListener('keydown', handleKeydown);
+    document.addEventListener('pointerdown', (event) => {
+      const target = event.target && event.target.closest ? event.target : null;
+      if (!target) return;
+      if (!target.closest('#sidebar [data-log-body]')) return;
+      if (ui.tab === 'chat') return;
+      ui.sidebarPointerDown = true;
+      ui.sidebarPointerGrace = false;
+      if (ui.sidebarGraceTimer) {
+        clearTimeout(ui.sidebarGraceTimer);
+        ui.sidebarGraceTimer = null;
+      }
+    });
+    const releaseSidebarPointer = () => {
+      if (!ui.sidebarPointerDown) return;
+      ui.sidebarPointerDown = false;
+      ui.sidebarPointerGrace = true;
+      if (ui.sidebarGraceTimer) clearTimeout(ui.sidebarGraceTimer);
+      ui.sidebarGraceTimer = setTimeout(() => {
+        ui.sidebarGraceTimer = null;
+        ui.sidebarPointerGrace = false;
+        if (ui.sidebarRenderQueued && ui.state && ui.state.game) renderSidebar();
+      }, 180);
+    };
+    window.addEventListener('pointerup', releaseSidebarPointer);
+    window.addEventListener('pointercancel', releaseSidebarPointer);
+    window.addEventListener('blur', releaseSidebarPointer);
+    document.addEventListener('click', () => {
+      if (!ui.sidebarPointerGrace) return;
+      ui.sidebarPointerGrace = false;
+      if (ui.sidebarGraceTimer) {
+        clearTimeout(ui.sidebarGraceTimer);
+        ui.sidebarGraceTimer = null;
+      }
+      if (ui.sidebarRenderQueued) {
+        setTimeout(() => {
+          if (ui.sidebarRenderQueued && ui.state && ui.state.game) renderSidebar();
+        }, 0);
+      }
+    }, true);
     document.addEventListener('pointerover', (event) => {
       if (event.pointerType === 'touch' || event.pointerType === 'pen') return;
       if (!ui.state || !ui.state.game) return;

@@ -1818,12 +1818,22 @@ a { color: inherit; }
   box-shadow: 0 0 0 2px var(--t-topbar-chip, rgba(255, 255, 255, .1));
 }
 #btnSpectate { margin-top: 8px; }
+.eye-icon {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
 .spectator-chip {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
   height: 34px;
-  padding: 0 10px;
+  padding: 0 10px 0 8px;
   border: 1px solid color-mix(in srgb, var(--glass-edge) 64%, transparent);
   border-radius: 999px;
   color: var(--t-topbar-muted, rgba(244, 236, 218, .85));
@@ -1831,7 +1841,13 @@ a { color: inherit; }
   font-size: 10px;
   flex: none;
 }
-.spectator-chip b { color: var(--t-topbar-gold, #d6b46a); font-size: 11px; }
+.spectator-chip .eye-icon { opacity: .86; }
+.spectator-chip b {
+  color: var(--t-topbar-gold, #d6b46a);
+  font-size: 11px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
 .side-observers {
   margin-top: 7px;
   padding: 6px 7px;
@@ -1839,7 +1855,8 @@ a { color: inherit; }
   border-radius: 9px;
   background: rgba(255, 255, 255, .22);
 }
-.side-observers-title { display: block; color: #5f7265; font-size: 8px; font-weight: 800; letter-spacing: .05em; }
+.side-observers-title { display: inline-flex; align-items: center; gap: 4px; color: #5f7265; font-size: 8px; font-weight: 800; letter-spacing: .05em; }
+.side-observers-title .eye-icon { width: 11px; height: 11px; opacity: .82; }
 .side-observers-names { display: flex; flex-wrap: wrap; gap: 4px 7px; margin-top: 3px; color: #7a6d58; font-size: 8px; }
 .lobby-spectator-list { display: flex; flex-wrap: wrap; gap: 6px; }
 .lobby-spectator-list span {
