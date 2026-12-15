@@ -2980,12 +2980,11 @@ html[data-device="mobile"] .tile-name.long {
 }
 html[data-device="mobile"] .tile-price { display: none; }
 html[data-device="mobile"] .tile-sub { display: none; }
-html[data-device="mobile"] .topbar { gap: 4px; padding: 0 6px; overflow: hidden; }
+html[data-device="mobile"] .topbar { gap: 4px; padding: 0 6px; overflow: visible; }
 html[data-device="mobile"] .topbar .brand-word { display: none; }
 html[data-device="mobile"] .topbar .rate-chip,
 html[data-device="mobile"] .topbar .close-room-btn,
 html[data-device="mobile"] .topbar .help-btn,
-html[data-device="mobile"] .topbar [data-act="sound"],
 html[data-device="mobile"] .topbar .theme-trigger { display: none; }
 html[data-device="mobile"] .topbar .top-meta { display: none; }
 html[data-device="mobile"] .topbar-center { min-width: 0; overflow: hidden; }
@@ -5040,6 +5039,14 @@ html[data-theme="pine"] { --capsule-refract: rgba(63, 131, 96, .58); }
 
 /* Topbar overflow menu: keeps secondary controls out of the main row. */
 .topbar-more { position: relative; display: inline-flex; }
+html[data-device="mobile"] .topbar-more[open] { z-index: 95; }
+html[data-device="mobile"] .topbar .more-menu {
+  top: calc(100% + 6px);
+  background:
+    linear-gradient(145deg, rgba(255, 255, 255, .08), transparent 48%),
+    var(--t-body-bg);
+  box-shadow: 0 18px 42px rgba(0, 0, 0, .28);
+}
 .topbar-more > summary {
   list-style: none;
   cursor: pointer;
