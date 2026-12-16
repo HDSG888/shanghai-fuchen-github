@@ -2230,6 +2230,24 @@ html[data-theme="daylight"] .board-legend, html[data-theme="paper"] .board-legen
    弹窗 / 通用组件
    ========================================================================== */
 .modal-root { position: relative; z-index: 100; }
+.ai-preview-note {
+  position: fixed;
+  left: 50%;
+  bottom: 18px;
+  z-index: 130;
+  transform: translateX(-50%);
+  padding: 6px 13px;
+  border: 1px solid rgba(255, 236, 190, .32);
+  border-radius: 999px;
+  background: rgba(17, 33, 29, .88);
+  color: #f3e1b5;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: .04em;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, .3);
+  pointer-events: none;
+  white-space: nowrap;
+}
 .modal-backdrop {
   position: fixed;
   inset: 0;
@@ -5094,6 +5112,14 @@ html[data-theme="pine"] {
     inset 0 1px 0 rgba(255, 255, 255, .72),
     inset 0 -2px 5px rgba(96, 62, 18, .16),
     0 8px 20px rgba(120, 80, 25, .26);
+}
+.topbar .topbar-right > .btn-primary:hover:not(:disabled) {
+  color: #2b2418;
+  border-color: rgba(255, 243, 208, .82);
+  background:
+    radial-gradient(110% 90% at 25% 0%, rgba(255, 255, 255, .68), transparent 55%),
+    linear-gradient(150deg, #f9e9bc, #dcb66c 58%, #b88b3f);
+  filter: brightness(1.04);
 }
 .topbar .room-chip button {
   border: 1px solid color-mix(in srgb, var(--glass-edge) 50%, transparent);

@@ -371,6 +371,12 @@
     return isSpectating() || isTrueSpectator() || isSelfAiManaged();
   }
 
+  function isAllBotsTestHost() {
+    const s = ui.state;
+    const p = me();
+    return Boolean(s && s.allBotsMode && s.hostId === ui.meId && p && p.aiManaged && p.spectating && !p.isBot);
+  }
+
   function applyOwnerFocus() {
     const s = ui.state;
     const g = s && s.game;
@@ -2235,7 +2241,7 @@
         <button class="icon-btn theme-trigger" type="button" data-act="theme" title="切换界面主题" aria-label="切换界面主题"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"></circle><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor" stroke="none"></path></svg></button>
         ${languageChip()}
         <button class="icon-btn help-btn" type="button" data-act="help" title="游戏规则" aria-label="游戏规则"><b>?</b></button>
-        <span class="spectator-chip" title="当前观战人数" aria-label="当前观战人数 ${spectatorCount}">${eyeIconHTML()}<b>${spectatorCount}</b></span>
+        ${spectatorCount > 0 ? `<span class="spectator-chip" title="当前观战人数" aria-label="当前观战人数 ${spectatorCount}">${eyeIconHTML()}<b>${spectatorCount}</b></span>` : ''}
         ${connPill()}
         ${ended ? '<button class="btn btn-primary btn-sm" type="button" data-act="showResult">结果</button>' : ''}
         <details class="topbar-more">
@@ -2866,8 +2872,6 @@
       ${trueSpectator ? '' : `<button class="tab-btn ${ui.tab === 'bank' ? 'active' : ''}" type="button" data-act="tab" data-tab="bank">银行</button>`}
       <button class="tab-btn ${ui.tab === 'chat' ? 'active' : ''}" type="button" data-act="tab" data-tab="chat">聊天${chatBadge}</button>`;
     const footerHTML = `<span>房间 ${esc(s.code)}</span><span>${phaseLabel(g)}</span>${s.hostId === ui.meId ? '<button class="side-rule-btn danger" type="button" data-act="closeRoom">关闭房间</button>' : ''}<button class="side-rule-btn" type="button" data-act="theme">主题</button><button class="side-rule-btn" type="button" data-act="help">规则</button>`;
-    const showDashboard = ui.tab === 'log' && !trueSpectator;
-    const dashboardHTML = showDashboard ? logDashboardHTML() : '';
     const sidebar = $('#sidebar');
     if (!sidebar.querySelector('[data-side="players"]')) {
       sidebar.innerHTML = `
@@ -2876,7 +2880,6 @@
         <section class="panel side-tabs">
           <div class="tabs-head" data-slider data-slider-key="sidebar-tabs" data-side="tabs-head"></div>
           <div class="tab-body" data-log-body data-side="tab-body"></div>
-          <div class="side-dashboard-wrap" data-side="dashboard" hidden></div>
           <button class="side-jump" type="button" data-act="sideJump" id="sideJump" hidden></button>
         </section>
         <div class="side-footer" data-side="footer"></div>`;
@@ -2908,20 +2911,7 @@
       tabBodyEl.classList.toggle('chat-mode', ui.tab === 'chat');
       patchSidebarPart('tab-body', tabContent);
     }
-    const dashboardEl = sidebar.querySelector('[data-side="dashboard"]');
-    if (dashboardEl) {
-      dashboardEl.hidden = !showDashboard;
-      if (dashboardEl._lastSidebarHtml !== dashboardHTML) {
-        dashboardEl.innerHTML = dashboardHTML;
-        dashboardEl._lastSidebarHtml = dashboardHTML;
-      }
-    }
     patchSidebarPart('footer', footerHTML);
-    const jumpBtn = sidebar.querySelector('#sideJump');
-    if (jumpBtn) {
-      const dashboardHeight = showDashboard && dashboardEl ? dashboardEl.offsetHeight : 0;
-      jumpBtn.style.bottom = `${dashboardHeight + 10}px`;
-    }
 
     const newTabBody = $('[data-log-body]');
     if (newTabBody) {
@@ -2999,33 +2989,6 @@
       </div>`).join('')}</div>`;
   }
 
-  function logDashboardHTML() {
-    const g = ui.state.game;
-    const bank = g.bank || { depositRate: 0.02, loanRate: 0.05, liquidity: 0 };
-    const boardPreset = BOARD_PRESETS[g.settings.boardSize] || BOARD_PRESETS.large;
-    return `
-      <div class="log-dashboard">
-        <div class="log-dash-head">
-          <span>牌桌情报</span>
-          <em>${boardPreset.name} · ${g.settings.winMode === 'rounds' ? `${g.settings.roundLimit} 轮资产赛` : '生存赛'} · ${g.settings.turnSeconds ? `${g.settings.turnSeconds}s/回合` : '不限时'} · 初始 ${money(g.settings.startingCash)}</em>
-          <button type="button" data-act="help">规则</button>
-        </div>
-        <div class="log-dash-grid">
-          <div><span>存款利率</span><b class="green">${pct(bank.depositRate)}</b></div>
-          <div><span>贷款利率</span><b class="red">${bank.loanLabel || '2–4.5%'}</b></div>
-          <div><span>银行资金池</span><b>${money(bank.liquidity)}</b></div>
-          <div><span>公用事业</span><b>+${money(UTILITY_INCOME)}/处</b></div>
-        </div>
-        <div class="log-dash-actions">
-          <button type="button" data-act="openBank" data-mode="deposit">前往银行</button>
-          <button type="button" data-act="tab" data-tab="trade">交易谈判</button>
-        </div>
-        <button class="log-theme-link" type="button" data-act="theme">切换界面主题</button>
-        ${me() && !me().bankrupt && g.phase !== 'ended' ? `<button class="surrender-btn" type="button" data-act="surrender" ${g.auction ? 'disabled' : ''}>认输 · 宣布破产</button>` : ''}
-        <p class="log-dash-note">回到自己的地产可加盖；存款利率随存款量浮动，贷款按 2% / 3% / 4.5% 阶梯计息。</p>
-      </div>`;
-  }
-
   function renderBankTab() {
     const s = ui.state;
     const g = s.game;
@@ -3078,6 +3041,7 @@
           ${normalBank && p.reliefEligible ? '<button class="btn btn-ghost btn-sm" type="button" data-act="openBank" data-mode="relief">救济贷 2%</button>' : ''}
           <button class="btn btn-ghost btn-sm" type="button" data-act="openBank" data-mode="repay" ${normalBank ? '' : 'disabled'}>还款</button>
         </div>
+        ${p && !p.bankrupt && g.phase !== 'ended' ? `<button class="surrender-btn" type="button" data-act="surrender" ${g.auction ? 'disabled' : ''}>认输 · 宣布破产</button>` : ''}
         <p class="trade-note">贷款按余额阶梯计息：2 万以内 2%，2–5 万 3%，5 万以上 4.5%。利息在回合结束时先扣现金、再扣存款；不足部分记为欠息，欠息按 5% 计罚，本金不再滚利息。</p>
         ${bankAssets.length ? `
           <div class="bank-assets">
@@ -3332,7 +3296,7 @@
       if (ui.gameoverDismissed) return null;
       return { type: 'gameover', key: `gameover:${g.winnerId}:${g.endReason}:${g.bankWon ? 'bank' : 'player'}` };
     }
-    if (isPassiveSelf()) return null;
+    if (isPassiveSelf() && !isAllBotsTestHost()) return null;
     if (g.pending && g.pending.type === 'card') {
       return { type: 'card', key: `card:${g.pending.card.id}:${g.pending.playerId}:${g.pending.revealed ? '1' : '0'}` };
     }
@@ -3380,7 +3344,8 @@
       return;
     }
     const decision = decisionForState();
-    if (decision && decision.type === 'auction' && ui.auctionPeek && !ui.manualModal) {
+    const previewDecision = Boolean(decision && decision.type !== 'gameover' && isAllBotsTestHost());
+    if (decision && decision.type === 'auction' && ui.auctionPeek && !ui.manualModal && !previewDecision) {
       const sig = 'auction-peek';
       if (!ui.forceModal && root.dataset.sig === sig && root.firstElementChild) return;
       root.dataset.sig = sig;
@@ -3402,12 +3367,23 @@
       }
       const sig = `${decision.key}:${ui.state.serverTime || ''}`;
       // 拍卖每次状态更新都需要刷新；其他决策只在关键值变化时刷新。
-      const stableSig = decision.key;
+      const stableSig = `${decision.key}${previewDecision ? ':ai-preview' : ''}`;
       if (!ui.forceModal && root.dataset.sig === stableSig && root.firstElementChild) return;
       root.dataset.sig = stableSig;
       ui.modalSig = stableSig;
       ui.forceModal = false;
       root.innerHTML = modalFor(decision.type);
+      if (previewDecision) {
+        root.querySelectorAll('button[data-act]').forEach((button) => {
+          button.disabled = true;
+          button.setAttribute('aria-disabled', 'true');
+          button.title = '全人机测试：AI 正在自动操作';
+        });
+        const note = document.createElement('div');
+        note.className = 'ai-preview-note';
+        note.textContent = '全人机测试 · AI 正在自动操作';
+        root.appendChild(note);
+      }
       if (decision.type === 'help') setupHelpTabs();
       return;
     }
