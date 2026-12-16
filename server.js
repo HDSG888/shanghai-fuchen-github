@@ -522,6 +522,35 @@ function botProposalStep(room) {
   return performBotAction(room, actor, choice.action, choice.payload);
 }
 
+function botRentFreeStep(room) {
+  const game = room && room.game;
+  if (!game || game.phase !== 'awaitRoll') return false;
+  if (game.players.length < 3 || game.settings.winMode !== 'survival') return false;
+  const actorId = activeGameActor(game);
+  if (!actorId || !aiControlled(room, actorId)) return false;
+  if (aiDifficultyFor(room, actorId) !== 'standard') return false;
+  const actor = game.players.find((p) => p.id === actorId);
+  if (!actor || actor.bankrupt) return false;
+  const active = game.players.filter((p) => !p.bankrupt);
+  if (active.length < 3) return false;
+  const leader = active.slice().sort((a, b) => Engine.totalAssets(game, b) - Engine.totalAssets(game, a))[0];
+  if (!leader) return false;
+  const current = (game.rentFree && Array.isArray(game.rentFree[actorId])) ? game.rentFree[actorId] : [];
+  if (current.length) {
+    const targetId = current[0];
+    const target = active.find((p) => p.id === targetId);
+    if (target && target.id !== leader.id) return false;
+    return performBotAction(room, actorId, 'rentFree', { targetId, enabled: false });
+  }
+  if (actor.id === leader.id) return false;
+  const actorWorth = Engine.totalAssets(game, actor);
+  const candidates = active
+    .filter((p) => p.id !== actor.id && p.id !== leader.id && Engine.totalAssets(game, p) < actorWorth)
+    .sort((a, b) => Engine.totalAssets(game, a) - Engine.totalAssets(game, b));
+  if (!candidates.length) return false;
+  return performBotAction(room, actorId, 'rentFree', { targetId: candidates[0].id, enabled: true });
+}
+
 function botActionStep(room) {
   const game = room.game;
   if (!game || game.phase === 'ended') return false;
@@ -540,6 +569,7 @@ function stepBotRoom(room) {
   if (!room.game.players.some((player) => !player.bankrupt && aiControlled(room, player.id))) return;
   if (botTradeResponseStep(room)) return;
   if (botProposalStep(room)) return;
+  if (botRentFreeStep(room)) return;
   botActionStep(room);
 }
 
@@ -743,6 +773,7 @@ function startGame(room, options) {
     rng
   );
   room.phase = 'playing';
+  room.lastBotTick = Date.now();
   room.updatedAt = Date.now();
 }
 
@@ -1334,11 +1365,18 @@ server.listen(PORT, HOST, () => {
   console.log('  按 Ctrl+C 停止服务。\n');
 });
 
+const AI_SPEED_DELAY = { fast: 800, standard: 1400, realistic: 2100 };
 const botTimer = setInterval(() => {
+  const now = Date.now();
   rooms.forEach((room) => {
+    if (!room.game || room.phase !== 'playing' || room.game.phase === 'ended') return;
+    const speed = (room.game.settings && room.game.settings.aiSpeed) || 'standard';
+    const delay = AI_SPEED_DELAY[speed] || AI_SPEED_DELAY.standard;
+    if (now - (room.lastBotTick || 0) < delay) return;
+    room.lastBotTick = now;
     stepBotRoom(room);
   });
-}, 1400);
+}, 100);
 if (botTimer.unref) botTimer.unref();
 
 const turnTimer = setInterval(() => {

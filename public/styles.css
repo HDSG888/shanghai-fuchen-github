@@ -1732,6 +1732,38 @@ a { color: inherit; }
   box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, .25);
 }
 .player-avatar .tiny-dot { position: absolute; right: -1px; bottom: -1px; width: 7px; height: 7px; border: 1.5px solid #f7f0df; border-radius: 50%; background: #64b980; }
+.player-avatar.rent-free-mark { animation: rentFreePulse 1.7s ease-in-out infinite; }
+@keyframes rentFreePulse {
+  0%, 100% { box-shadow: 0 0 0 2px #4fa875, 0 0 0 3px rgba(79, 168, 117, .18), 0 0 9px rgba(79, 168, 117, .28); }
+  50% { box-shadow: 0 0 0 2px #73c694, 0 0 0 5px rgba(79, 168, 117, .3), 0 0 17px rgba(79, 168, 117, .55); }
+}
+html[data-device="mobile"] .player-avatar.rent-free-mark {
+  animation: none;
+  outline: 2px solid #4fa875;
+  outline-offset: 1.5px;
+  box-shadow: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .player-avatar.rent-free-mark { animation: none; box-shadow: 0 0 0 2px #4fa875; }
+}
+.player-rentfree {
+  margin-top: 13px;
+  padding: 10px 11px;
+  border: 1px solid rgba(79, 168, 117, .32);
+  border-radius: 10px;
+  background: rgba(79, 168, 117, .08);
+}
+.rentfree-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #2f6b50;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.rentfree-toggle input { width: 16px; height: 16px; margin: 0; accent-color: #4fa875; }
+.player-rentfree .modal-note { margin-top: 6px; }
 .player-avatar .tiny-dot.off { background: #aaa18c; }
 .player-main { min-width: 0; }
 .player-name-line { display: flex; align-items: center; gap: 4px; min-width: 0; }
@@ -1926,6 +1958,8 @@ a { color: inherit; }
 .log-item .log-txt { min-width: 0; word-break: break-word; }
 .log-item.important { color: #334b42; }
 .log-item.buy, .log-item.rent, .log-item.money, .log-item.pot { color: #31654f; }
+.log-item.rentfree { color: #2b7a51; font-weight: 600; }
+.log-item.rentfree .log-ico { color: #2b7a51; opacity: .95; }
 .log-item.danger, .log-item.jail, .log-item.tax { color: #9b4a3d; }
 .log-item.win { color: #8c6728; font-weight: 700; }
 .log-item.trade, .log-item.auction { color: #775b2f; }

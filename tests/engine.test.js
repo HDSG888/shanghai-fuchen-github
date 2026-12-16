@@ -70,6 +70,13 @@ test('回合计时可设为不限时或 45/60/90 秒', () => {
   assert.equal(makeGame(2, { turnSeconds: 15 }).settings.turnSeconds, 0);
 });
 
+test('AI 行动节奏默认标准并接受三档设置', () => {
+  assert.equal(makeGame(2).settings.aiSpeed, 'standard');
+  assert.equal(makeGame(2, { aiSpeed: 'fast' }).settings.aiSpeed, 'fast');
+  assert.equal(makeGame(2, { aiSpeed: 'realistic' }).settings.aiSpeed, 'realistic');
+  assert.equal(makeGame(2, { aiSpeed: 'unknown' }).settings.aiSpeed, 'standard');
+});
+
 test('三种棋盘尺寸与对应银行准备金', () => {
   for (const [size, preset] of Object.entries(D.BOARD_PRESETS)) {
     const game = makeGame(2, { boardSize: size, bankReserve: preset.bankReserve });
@@ -1211,6 +1218,34 @@ test('交易还价会原子替换原邀请，非法还价保留原邀请', () =>
   assert.equal(game.trades[0].toId, 'a');
   assert.deepEqual(game.trades[0].giveProps, [3]);
   assert.equal(game.trades[0].wantCash, 1100);
+});
+
+test('三人及以上可以多人免租，免租对象落地不付租', () => {
+  const game = makeGame(3);
+  perform(game, 'b', 'rentFree', { targetId: 'a', enabled: true });
+  perform(game, 'b', 'rentFree', { targetId: 'c', enabled: true });
+  assert.deepEqual(game.rentFree.b, ['a', 'c']);
+  assert.equal(game.log.some((entry) => entry.type === 'rentfree' && entry.text.includes('乙 对 甲 实施免租')), true);
+
+  game.properties[3].ownerId = 'b';
+  player(game, 'a').position = 0;
+  game.turn.playerId = 'a';
+  const before = player(game, 'a').cash;
+  perform(game, 'a', 'roll', {}, [1, 2]);
+  assert.equal(game.pending, null);
+  assert.equal(player(game, 'a').cash, before);
+  assert.equal(game.log.some((entry) => entry.type === 'rentfree' && entry.text.includes('乙 对 甲 免租')), true);
+
+  perform(game, 'b', 'rentFree', { targetId: 'a', enabled: false });
+  assert.deepEqual(game.rentFree.b, ['c']);
+});
+
+test('两人局不能使用免租', () => {
+  const game = makeGame(2);
+  assert.throws(
+    () => perform(game, 'b', 'rentFree', { targetId: 'a', enabled: true }),
+    /三人及以上/
+  );
 });
 
 test('非法操作被拒绝', () => {

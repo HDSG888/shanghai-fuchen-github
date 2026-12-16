@@ -52,7 +52,8 @@ const DEFAULT_SETTINGS = Object.freeze({
   boardSize: 'large',
   buildRule: 'landing',
   jailRounds: 1,
-  bankReserve: 250000
+  bankReserve: 250000,
+  aiSpeed: 'standard'
 });
 
 function normalizeSettings(raw) {
@@ -76,6 +77,7 @@ function normalizeSettings(raw) {
   const jailRounds = [1, 2, 3].includes(Number(src.jailRounds))
     ? Number(src.jailRounds)
     : DEFAULT_SETTINGS.jailRounds;
+  const aiSpeed = ['fast', 'standard', 'realistic'].includes(src.aiSpeed) ? src.aiSpeed : DEFAULT_SETTINGS.aiSpeed;
   const preset = BOARD_PRESETS[boardSize];
   const rawBank = Number(src.bankReserve);
   const bankReserve = Math.min(
@@ -85,7 +87,7 @@ function normalizeSettings(raw) {
       Math.round((Number.isFinite(rawBank) ? rawBank : preset.bankReserve) / BANK_RESERVE_STEP) * BANK_RESERVE_STEP
     )
   );
-  return { startingCash, winMode, roundLimit, turnSeconds, boardSize, buildRule, jailRounds, bankReserve };
+  return { startingCash, winMode, roundLimit, turnSeconds, boardSize, buildRule, jailRounds, bankReserve, aiSpeed };
 }
 
 function activePlayers(game) {
@@ -188,6 +190,8 @@ function createGame(options, rng) {
     auction: null,
     trades: [],
     tradeSeq: 0,
+    rentFree: {},
+   
     winnerId: null,
     bankWon: false,
     ranking: [],
@@ -627,6 +631,14 @@ function resolveLanding(game, player, options) {
     }
     const rent = calcRent(game, tile, owner, opts);
     if (rent <= 0) return;
+    if (game.players.length >= 3 && rentFreeIncludes(game, owner.id, player.id)) {
+      addLog(game, 'rentfree', `${player.name} 落在 ${owner.name} 的「${tile.name}」，${owner.name} 对 ${player.name} 免租，免付 ${formatMoney(rent)}。`, {
+        cat: 'rent',
+        playerId: owner.id,
+        tileIndex: tile.i
+      });
+      return;
+    }
     game.pending = {
       type: 'rent',
       playerId: player.id,
@@ -1422,6 +1434,14 @@ function returnAssetsToBank(game, player) {
     game.pending = null;
   }
   game.trades = (game.trades || []).filter((trade) => trade.fromId !== player.id && trade.toId !== player.id);
+  if (game.rentFree && typeof game.rentFree === 'object') {
+    delete game.rentFree[player.id];
+    Object.keys(game.rentFree).forEach((protectorId) => {
+      const next = (game.rentFree[protectorId] || []).filter((targetId) => targetId !== player.id);
+      if (next.length) game.rentFree[protectorId] = next;
+      else delete game.rentFree[protectorId];
+    });
+  }
   return { owned, cash, deposit, loan };
 }
 
@@ -1908,6 +1928,37 @@ function resolveTrade(game, playerId, rawId, side) {
   return candidates[0];
 }
 
+function rentFreeIncludes(game, protectorId, targetId) {
+  const list = game && game.rentFree ? game.rentFree[protectorId] : null;
+  return Array.isArray(list) && list.includes(targetId);
+}
+
+function rentFreeAction(game, playerId, payload) {
+  const player = requirePlayer(game, playerId);
+  if (game.players.length < 3) fail('免租只适用于三人及以上棋局。', 'RENT_FREE_PLAYERS');
+  if (game.phase === 'ended') fail('游戏已经结束。', 'GAME_OVER');
+  if (player.bankrupt) fail('已淘汰玩家不能设置免租。', 'BANKRUPT');
+  const data = payload || {};
+  const targetId = String(data.targetId || '');
+  const target = playerById(game, targetId);
+  if (!target || target.id === playerId) fail('请选择其他玩家作为免租对象。', 'BAD_RENT_FREE');
+  const enabled = data.enabled !== false;
+  game.rentFree = game.rentFree && typeof game.rentFree === 'object' ? game.rentFree : {};
+  const current = Array.isArray(game.rentFree[player.id]) ? game.rentFree[player.id] : [];
+  const has = current.includes(target.id);
+  if (enabled && has) return;
+  if (!enabled && !has) return;
+  if (enabled && target.bankrupt) fail('不能对已出局玩家免租。', 'BAD_RENT_FREE');
+  const next = enabled ? current.concat(target.id) : current.filter((id) => id !== target.id);
+  if (next.length) game.rentFree[player.id] = next;
+  else delete game.rentFree[player.id];
+  if (enabled) {
+    addLog(game, 'rentfree', `${player.name} 对 ${target.name} 实施免租。`, { cat: 'rent', playerId: player.id });
+  } else {
+    addLog(game, 'rentfree', `${player.name} 取消对 ${target.name} 的免租。`, { cat: 'rent', playerId: player.id });
+  }
+}
+
 function proposeTradeAction(game, playerId, payload) {
   const player = requirePlayer(game, playerId);
   if (player.bankrupt) fail('已淘汰玩家不能发起交易。', 'BANKRUPT');
@@ -2105,6 +2156,8 @@ function perform(game, playerId, action, payload, rng) {
       return proposeTradeAction(game, playerId, data);
     case 'tradeCounter':
       return counterTradeAction(game, playerId, data);
+    case 'rentFree':
+      return rentFreeAction(game, playerId, data);
     case 'tradeAccept':
       return tradeAcceptAction(game, playerId, data);
     case 'tradeReject':
@@ -2183,6 +2236,7 @@ function toPublic(game) {
     pending: game.pending,
     auction: game.auction,
     trades: game.trades || [],
+    rentFree: game.rentFree || {},
     winnerId: game.winnerId,
     bankWon: Boolean(game.bankWon),
     ranking: game.ranking,

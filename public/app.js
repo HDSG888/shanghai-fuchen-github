@@ -2096,6 +2096,10 @@
           <label>胜利条件</label>
           ${settingOptions('winMode', ['survival', 'rounds'], settings.winMode, ['最后存活', '限定轮次'], false)}
         </div>
+        <div class="settings-row">
+          <label>AI 行动节奏 <span class="setting-range">默认标准；只影响 AI 步进间隔，开局后锁定</span></label>
+          ${settingOptions('aiSpeed', ['fast', 'standard', 'realistic'], settings.aiSpeed || 'standard', ['最快 0.8s', '标准 1.4s', '拟真 2.1s'], false)}
+        </div>
         ${settings.winMode === 'rounds' ? `
         <div class="settings-row">
           <label>轮次上限（每人行动一次为一轮）</label>
@@ -2106,12 +2110,13 @@
         <div class="settings-row"><label>每回合限时</label><div class="lobby-static">${settings.turnSeconds ? `${settings.turnSeconds} 秒` : '不限时'}</div></div>
         <div class="settings-row"><label>入狱停留回合</label><div class="lobby-static">${settings.jailRounds || 1} 回合</div></div>
         <div class="settings-row"><label>胜利条件</label><div class="lobby-static">${settings.winMode === 'rounds' ? `限定 ${settings.roundLimit} 轮，资产最高者胜` : '最后未破产者获胜'}</div></div>
+        <div class="settings-row"><label>AI 行动节奏</label><div class="lobby-static">${settings.aiSpeed === 'fast' ? '最快 0.8 秒' : settings.aiSpeed === 'realistic' ? '拟真 2.1 秒' : '标准 1.4 秒'}</div></div>
       `;
     const settingsPanel = `
       <div class="settings-basic">${basicSettings}${aiSetting}</div>
       <div class="lobby-advanced-head">
         <button class="lobby-advanced-toggle" type="button" data-act="lobbyAdvanced" aria-expanded="${ui.lobbyAdvanced ? 'true' : 'false'}" aria-controls="lobbyAdvancedRows">
-          <span class="lobby-advanced-label"><b>高级设置</b><small><span>每回合限时</span><i>·</i><span>入狱停留回合</span><i>·</i><span>胜利条件</span></small></span>
+          <span class="lobby-advanced-label"><b>高级设置</b><small><span>每回合限时</span><i>·</i><span>入狱停留回合</span><i>·</i><span>胜利条件</span><i>·</i><span>AI 节奏</span></small></span>
           <span class="lobby-advanced-action">${ui.lobbyAdvanced ? '收起' : '展开'}</span>
         </button>
       </div>
@@ -2735,6 +2740,7 @@
       card: '✦',
       jail: '锁',
       trade: '⇄',
+      rentfree: '免',
       auction: '锤',
       build: '筑',
       mortgage: '押',
@@ -2785,6 +2791,7 @@
         <div class="side-observers-names">${spectatorList.map((v) => `<span>${esc(v.name)}</span>`).join('')}</div>
       </div>` : '';
     const players = s.players.slice().sort((a, b) => a.seat - b.seat);
+    const rentFreeTargets = new Set(((g.rentFree || {})[ui.meId] || []));
     const playerRows = players.map((p) => {
       const props = ownedProps(p.id).length;
       const levels = buildingLevels(p.id);
@@ -2814,7 +2821,7 @@
         <div class="player-row ${p.id === g.turn.playerId && g.phase !== 'ended' ? 'current' : ''} ${p.bankrupt ? 'bankrupt' : ''} ${canNudge ? 'has-nudge' : ''}"
           style="--row-color:${esc(p.color)}"
           data-act="showPlayer" data-id="${esc(p.id)}" role="button" tabindex="0" title="查看 ${esc(p.name)} 的资产与位置">
-          <span class="player-avatar" style="--player-color:${esc(p.color)}">${esc(p.emoji)}<i class="tiny-dot ${online}"></i></span>
+          <span class="player-avatar ${rentFreeTargets.has(p.id) ? 'rent-free-mark' : ''}" style="--player-color:${esc(p.color)}">${esc(p.emoji)}<i class="tiny-dot ${online}"></i></span>
           <div class="player-main">
             <div class="player-name-line">
               <span class="player-name">${esc(p.name)}</span>${p.isBot ? '' : deviceBadge(p)}
@@ -3506,7 +3513,7 @@
     if (manual.type === 'bank') {
       return `bank:${ui.bankMode}:${me().cash}:${me().deposit}:${me().loan}:${me().arrears || 0}:${g.bank ? g.bank.liquidity : 0}`;
     }
-    if (manual.type === 'player') return `player:${manual.payload.id}:${g.turn.playerId}`;
+    if (manual.type === 'player') return `player:${manual.payload.id}:${g.turn.playerId}:${JSON.stringify(g.rentFree || {})}`;
     if (manual.type === 'due') return `due:${g.turnCount}:${s.players.map((p) => p.endTurnDue || 0).join(',')}`;
     if (manual.type === 'chat') {
       const chat = s.chat || [];
@@ -4011,6 +4018,8 @@
           <div class="bid-controls">
             <input id="bidAmount" type="number" min="${min}" step="${AUCTION_STEP}" value="${min}" ${mine.cash < min ? 'disabled' : ''}>
             <button class="btn btn-primary btn-sm" type="button" data-act="bid" ${mine.cash < min ? 'disabled' : ''}>出价</button>
+            <button class="btn btn-ghost btn-sm bid-quick" type="button" data-act="bidQuick" data-add="100" ${mine.cash < min + 100 ? 'disabled' : ''} title="在当前输入金额上加 100 并出价">加 100</button>
+            <button class="btn btn-ghost btn-sm bid-quick" type="button" data-act="bidQuick" data-add="500" ${mine.cash < min + 500 ? 'disabled' : ''} title="在当前输入金额上加 500 并出价">加 500</button>
             <button class="btn btn-ghost btn-sm" type="button" data-act="passBid" ${a.highestBidderId === ui.meId ? 'disabled' : ''}>放弃</button>
           </div>
           <p class="auction-wait">${mine.cash < min ? `现金不足 ${money(min)}；可以先取存款或申请贷款。` : `你当前现金 ${money(mine.cash)}；出价不可超过现金。`}</p>
@@ -4487,6 +4496,10 @@
   function playerModal(id) {
     const p = playerById(id);
     if (!p) return '';
+    const g = ui.state.game;
+    const meP = me();
+    const rentFreeActive = ((g.rentFree || {})[ui.meId] || []).includes(p.id);
+    const canSetRentFree = ui.state.players.length >= 3 && g.phase !== 'ended' && meP && !meP.bankrupt && !isPassiveSelf() && p.id !== ui.meId && !p.bankrupt;
     const props = ownedProps(id);
     const typeCounts = {
       property: props.filter((t) => t.type === 'property').length,
@@ -4538,6 +4551,14 @@
           <div class="deed-stat"><span>当前位置</span><b>${p.inJail ? '监狱' : esc(BOARD[p.position] ? BOARD[p.position].name : '起点')}</b></div>
         </div>
         ${ui.state.game.phase === 'auction' ? '<p class="modal-note" style="margin-top:10px">拍卖计时仍在继续。</p>' : ''}
+        ${canSetRentFree ? `
+          <div class="player-rentfree">
+            <label class="rentfree-toggle">
+              <input type="checkbox" data-act="rentFree" data-id="${esc(p.id)}" ${rentFreeActive ? 'checked' : ''}>
+              <span>对 ${esc(p.name)} 免租</span>
+            </label>
+            <p class="modal-note">勾选后，${esc(p.name)} 落在你的地产上不付租。你可以同时免租多人，也可随时取消；绿色脉冲只有你能看到，其他人在动态日志中看到绿色记录。</p>
+          </div>` : ''}
         <div style="margin-top:14px">${blocks || '<div class="empty-note"><b>没有地产</b>尚未买下任何资产。</div>'}</div>
       `,
       foot: '<button class="btn btn-ghost" type="button" data-act="closeModal">关闭</button>'
@@ -5395,6 +5416,21 @@
       sendAction('game.bid', { amount });
       return;
     }
+    if (act === 'bidQuick') {
+      const input = $('#bidAmount');
+      if (!input) return;
+      const add = Number(el.dataset.add) || 0;
+      const min = Number(input.getAttribute('min')) || 0;
+      const amount = Math.max(min, Number(input.value) || 0) + add;
+      const meP = me();
+      if (meP && amount > meP.cash) {
+        toast(`现金不足，最多出价 ${money(meP.cash)}。`, 'error');
+        return;
+      }
+      input.value = String(amount);
+      sendAction('game.bid', { amount });
+      return;
+    }
     if (act === 'passBid') {
       sfx('click');
       sendAction('game.passBid');
@@ -5701,6 +5737,14 @@
     }
     if (act === 'tradeCancel') {
       sendAction('game.tradeCancel', { id: el.dataset.id });
+      return;
+    }
+    if (act === 'rentFree') {
+      const targetId = el.dataset.id;
+      const current = ((ui.state.game.rentFree || {})[ui.meId] || []).includes(targetId);
+      const result = await sendAction('game.rentFree', { targetId, enabled: !current });
+      if (!result.ok) el.checked = current;
+      sfx('click');
       return;
     }
   }
