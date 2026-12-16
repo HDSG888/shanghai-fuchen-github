@@ -1948,6 +1948,25 @@ function proposeTradeAction(game, playerId, payload) {
   addLog(game, 'trade', `${player.name} 向 ${target.name} 发起了一笔交易邀请。`);
 }
 
+function counterTradeAction(game, playerId, payload) {
+  const data = payload || {};
+  const original = resolveTrade(game, playerId, data.id, 'incoming');
+  const tradesBefore = game.trades.slice();
+  const seqBefore = game.tradeSeq;
+  const logBefore = game.log.length;
+  const logSeqBefore = game.logSeq;
+  game.trades = tradesBefore.filter((trade) => trade.id !== original.id);
+  try {
+    proposeTradeAction(game, playerId, { ...data, toId: original.fromId });
+  } catch (err) {
+    game.trades = tradesBefore;
+    game.tradeSeq = seqBefore;
+    game.log.length = logBefore;
+    game.logSeq = logSeqBefore;
+    throw err;
+  }
+}
+
 function tradeAcceptAction(game, playerId, payload) {
   const trade = resolveTrade(game, playerId, payload && payload.id, 'incoming');
   if (playerHasMandatoryDecision(game, playerId)) {
@@ -2084,6 +2103,8 @@ function perform(game, playerId, action, payload, rng) {
       return bankTopUpPaymentAction(game, playerId);
     case 'tradePropose':
       return proposeTradeAction(game, playerId, data);
+    case 'tradeCounter':
+      return counterTradeAction(game, playerId, data);
     case 'tradeAccept':
       return tradeAcceptAction(game, playerId, data);
     case 'tradeReject':

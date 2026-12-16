@@ -94,6 +94,11 @@
     sidebarGraceTimer: null,
     sidebarRenderQueued: false,
     sidebarRenderedTab: null,
+    gameHeaderSig: '',
+    boardTilesSig: '',
+    boardCenterSig: '',
+    logJumpSeenId: 0,
+    chatJumpSeenId: 0,
     smallBoardClicks: 0,
     smallBoardClickAt: 0,
     smallBoardRoom: null,
@@ -1095,6 +1100,129 @@
     setTimeout(() => game.classList.remove('turn-switch'), 900);
   }
 
+  function prefersReducedMotion() {
+    return Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  }
+
+  function gameBoardCenter() {
+    const board = $('#board');
+    if (!board) return null;
+    const rect = board.getBoundingClientRect();
+    if (!rect.width || !rect.height) return null;
+    return { x: rect.left + rect.width * 0.5, y: rect.top + rect.height * 0.5, rect };
+  }
+
+  function playerRowPoint(playerId) {
+    const row = document.querySelector(`.player-row[data-id="${playerId}"]`);
+    if (!row) return null;
+    const rect = row.getBoundingClientRect();
+    if (!rect.width || !rect.height) return null;
+    return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+  }
+
+  function showTurnHandoff(player) {
+    if (!player || prefersReducedMotion()) return;
+    const layer = $('#fxLayer');
+    const center = gameBoardCenter();
+    if (!layer || !center) return;
+    const el = document.createElement('div');
+    el.className = 'fx-turn-handoff';
+    el.style.left = `${center.x}px`;
+    el.style.top = `${center.rect.top + center.rect.height * 0.28}px`;
+    el.style.setProperty('--player-color', player.color || '#d2b06a');
+    el.innerHTML = `<span class="fx-turn-kicker">TURN</span><b>${esc(player.emoji)} ${esc(player.name)}</b>`;
+    layer.appendChild(el);
+    setTimeout(() => el.remove(), 1150);
+  }
+
+  function playRentFx(entry, state) {
+    if (!entry || prefersReducedMotion()) return;
+    const layer = $('#fxLayer');
+    const g = state && state.game;
+    if (!layer || !g) return;
+    const players = state.players || [];
+    const sorted = players.slice().sort((a, b) => String(b.name).length - String(a.name).length);
+    const payer = sorted.find((p) => entry.text.startsWith(`${p.name} 向 `));
+    const creditor = sorted.find((p) => entry.text.includes(`向 ${p.name} 支付`));
+    const central = gameBoardCenter();
+    if (!central) return;
+    const bankTarget = document.querySelector('#game .center-economy');
+    let bankPoint = null;
+    if (bankTarget) {
+      const b = bankTarget.getBoundingClientRect();
+      if (b.width && b.height) bankPoint = { x: b.left + b.width / 2, y: b.top + b.height / 2 };
+    }
+    const from = (payer && playerRowPoint(payer.id)) || { x: central.x, y: central.rect.top + central.rect.height * 0.36 };
+    const to = (creditor && playerRowPoint(creditor.id)) || bankPoint || { x: central.x, y: central.rect.top + central.rect.height * 0.5 };
+    if (payer) {
+      const row = document.querySelector(`.player-row[data-id="${payer.id}"]`);
+      if (row) {
+        row.classList.remove('fx-money-out');
+        void row.offsetWidth;
+        row.classList.add('fx-money-out');
+        setTimeout(() => row.classList.remove('fx-money-out'), 900);
+      }
+    }
+    if (creditor) {
+      const row = document.querySelector(`.player-row[data-id="${creditor.id}"]`);
+      if (row) {
+        row.classList.remove('fx-money-in');
+        void row.offsetWidth;
+        row.classList.add('fx-money-in');
+        setTimeout(() => row.classList.remove('fx-money-in'), 900);
+      }
+    }
+    const dx = to.x - from.x;
+    const dy = to.y - from.y;
+    for (let i = 0; i < 6; i += 1) {
+      const coin = document.createElement('span');
+      coin.className = 'fx-coin';
+      coin.textContent = '¥';
+      const spread = i - 2.5;
+      const startX = from.x + spread * 4;
+      const startY = from.y + spread * 2;
+      coin.style.left = `${startX}px`;
+      coin.style.top = `${startY}px`;
+      layer.appendChild(coin);
+      const anim = coin.animate([
+        { transform: 'translate(-50%, -50%) scale(.55)', opacity: 0 },
+        { transform: 'translate(-50%, -50%) scale(1)', opacity: 1, offset: 0.18 },
+        { transform: `translate(calc(-50% + ${dx + spread * 3}px), calc(-50% + ${dy - spread * 2}px)) scale(1)`, opacity: 1, offset: 0.88 },
+        { transform: `translate(calc(-50% + ${dx + spread * 3}px), calc(-50% + ${dy - spread * 2}px)) scale(.7)`, opacity: 0 }
+      ], {
+        duration: 760 + i * 45,
+        delay: i * 35,
+        easing: 'cubic-bezier(.2, .72, .2, 1)',
+        fill: 'both'
+      });
+      const removeCoin = () => coin.remove();
+      anim.onfinish = removeCoin;
+      anim.oncancel = removeCoin;
+    }
+  }
+
+  function showTradeSeal() {
+    if (prefersReducedMotion()) return;
+    const layer = $('#fxLayer');
+    const center = gameBoardCenter();
+    if (!layer || !center) return;
+    const seal = document.createElement('div');
+    seal.className = 'fx-trade-seal';
+    seal.style.left = `${center.x}px`;
+    seal.style.top = `${center.y}px`;
+    seal.innerHTML = '<small>TRADE CLOSED</small><b>交易成交</b>';
+    layer.appendChild(seal);
+    setTimeout(() => seal.remove(), 1450);
+  }
+
+  function playEventFx(entries, state) {
+    if (!entries || !entries.length) return;
+    entries.forEach((entry) => {
+      if (entry.type === 'rent' && entry.text.includes('支付租金')) playRentFx(entry, state);
+      if (entry.type === 'trade' && entry.text.startsWith('交易达成：')) showTradeSeal();
+    });
+  }
+
   function runMovement(move) {
     if (!ui.state || !ui.state.game || !ui.motionLock) {
       finishMotion();
@@ -1183,6 +1311,34 @@
     return list.length ? Number(list[list.length - 1].id) || 0 : 0;
   }
 
+  function latestLogId() {
+    const logs = ui.state && ui.state.game && Array.isArray(ui.state.game.log) ? ui.state.game.log : [];
+    return logs.length ? Number(logs[logs.length - 1].id) || 0 : 0;
+  }
+
+  function updateSideJumpButton() {
+    const btn = $('#sideJump');
+    if (!btn) return;
+    const s = ui.state;
+    const body = ui.tab === 'chat' ? document.querySelector('#sidebar .chat-list') : $('[data-log-body]');
+    if (!s || !s.game || !body || !['log', 'chat'].includes(ui.tab)) {
+      btn.hidden = true;
+      return;
+    }
+    const atBottom = body.scrollHeight - body.scrollTop - body.clientHeight < 30;
+    if (atBottom) {
+      btn.hidden = true;
+      if (ui.tab === 'log') ui.logJumpSeenId = latestLogId();
+      else ui.chatJumpSeenId = chatLatestId(s.chat);
+      return;
+    }
+    const count = ui.tab === 'log'
+      ? (s.game.log || []).filter((entry) => entry.id > (ui.logJumpSeenId || 0)).length
+      : (s.chat || []).filter((message) => message.id > (ui.chatJumpSeenId || 0) && message.fromId !== ui.meId).length;
+    btn.hidden = false;
+    btn.textContent = count > 0 ? `↓ ${count} 条新${ui.tab === 'chat' ? '消息' : '动态'}` : '↓ 回到底部';
+  }
+
   function chatUnreadCount() {
     if (!ui.state) return 0;
     if (ui.chatSeenId === null || ui.chatSeenId === undefined) return 0;
@@ -1233,12 +1389,15 @@
     const sameRoom = Boolean(prev && next && prev.code === next.code);
     const plannedMotion = ui.lastPositions && sameRoom ? planMovement(prev, next) : null;
     const fxLogs = [];
+    const newLogs = [];
     let turnChanged = Boolean(next.game && next.phase === 'playing' && (!prev || !prev.game));
     if (prev && prev.game && next.game && prev.code === next.code) {
       const prevLogs = prev.game.log || [];
       const prevLastId = prevLogs.length ? prevLogs[prevLogs.length - 1].id : 0;
       (next.game.log || []).forEach((entry) => {
-        if (entry.id > prevLastId && entry.fx && Number.isInteger(entry.tileIndex)) fxLogs.push(entry);
+        if (entry.id <= prevLastId) return;
+        newLogs.push(entry);
+        if (entry.fx && Number.isInteger(entry.tileIndex)) fxLogs.push(entry);
       });
       turnChanged = Boolean(prev.game.turn && next.game.turn && prev.game.turn.playerId !== next.game.turn.playerId);
     }
@@ -1344,7 +1503,13 @@
     playStateSounds(prev, next);
     render();
     playTileFx(fxLogs);
-    if (turnChanged) triggerTurnSwitch();
+    playEventFx(newLogs, next);
+    if (turnChanged) {
+      triggerTurnSwitch();
+      if (next.game && next.game.phase !== 'ended') {
+        showTurnHandoff(playerById(next.game.turn.playerId));
+      }
+    }
     if (plannedMotion) {
       clearTimeout(ui.motionTimer);
       ui.motionTimer = setTimeout(() => {
@@ -2051,7 +2216,7 @@
     const boardPreset = BOARD_PRESETS[g.settings.boardSize] || BOARD_PRESETS.large;
     const ended = g.phase === 'ended';
     const bank = g.bank || { depositRate: 0.02, loanRate: 0.05 };
-    $('#gameHeader').innerHTML = `
+    const headerHTML = `
       <div class="topbar-left">
         <div class="brand compact"><span class="brand-mark">商</span><span class="brand-word"><strong>商海浮沉</strong><small>TABLE</small></span></div>
         <span class="top-meta round-meta">${boardPreset.name} · ${roundText}</span>
@@ -2088,6 +2253,10 @@
           </div>
         </details>
       </div>`;
+    if (headerHTML !== ui.gameHeaderSig) {
+      $('#gameHeader').innerHTML = headerHTML;
+      ui.gameHeaderSig = headerHTML;
+    }
   }
 
   /* ------------------------------------------------------------------ */
@@ -2179,7 +2348,43 @@
         </div>`;
     }).join('');
 
-    board.innerHTML = `${tiles}${centerHTML()}`;
+    const tilesSig = JSON.stringify({
+      size: g.settings.boardSize,
+      board: BOARD.length,
+      turn: g.turn.playerId,
+      current: current ? current.id : null,
+      phaseEnded: g.phase === 'ended',
+      auctionTile,
+      motionActive: Boolean(ui.motionActive),
+      hiddenTokens: Array.from(ui.hiddenTokens).sort(),
+      players: s.players.map((p) => ({
+        id: p.id,
+        pos: visualPosition(p),
+        name: p.name,
+        color: p.color,
+        emoji: p.emoji,
+        bankrupt: Boolean(p.bankrupt)
+      })),
+      properties: Object.values(g.properties).map((prop) => [prop.ownerId, prop.level, Boolean(prop.mortgaged)])
+    });
+    let tilesHost = board.querySelector('#boardTiles');
+    let centerHost = board.querySelector('#boardCenterHost');
+    if (!tilesHost || !centerHost) {
+      board.innerHTML = '<div id="boardTiles" class="board-layer"></div><div id="boardCenterHost" class="board-layer"></div>';
+      tilesHost = board.querySelector('#boardTiles');
+      centerHost = board.querySelector('#boardCenterHost');
+      ui.boardTilesSig = '';
+      ui.boardCenterSig = '';
+    }
+    if (tilesSig !== ui.boardTilesSig) {
+      tilesHost.innerHTML = tiles;
+      ui.boardTilesSig = tilesSig;
+    }
+    const center = centerHTML();
+    if (center !== ui.boardCenterSig) {
+      centerHost.innerHTML = center;
+      ui.boardCenterSig = center;
+    }
     applyOwnerFocus();
   }
 
@@ -2552,9 +2757,14 @@
     const jailRounds = Math.max(1, Number(g.settings.jailRounds) || 1);
     const oldLog = $('[data-log-body]');
     const oldTabScrollTop = oldLog ? oldLog.scrollTop : 0;
+    const oldChatList = ui.tab === 'chat' ? document.querySelector('#sidebar .chat-list') : null;
+    const oldChatScrollTop = oldChatList ? oldChatList.scrollTop : 0;
     const sameSidebarTab = ui.sidebarRenderedTab === ui.tab;
     const logAtBottom = sameSidebarTab && ui.tab === 'log' && oldLog
       ? oldLog.scrollHeight - oldLog.scrollTop - oldLog.clientHeight < 40
+      : true;
+    const chatAtBottom = sameSidebarTab && ui.tab === 'chat' && oldChatList
+      ? oldChatList.scrollHeight - oldChatList.scrollTop - oldChatList.clientHeight < 40
       : true;
     const trueSpectator = isTrueSpectator();
     if (trueSpectator && !['log', 'chat'].includes(ui.tab)) ui.tab = 'log';
@@ -2644,43 +2854,106 @@
     else if (ui.tab === 'chat') tabContent = renderChatTab();
     else tabContent = renderLogTab();
 
-    $('#sidebar').innerHTML = `
-      <section class="panel side-players">
-        <div class="side-head"><span class="side-title">牌桌</span><span class="side-sub">${g.phase === 'ended' ? 'FINAL' : `ROUND ${g.round}`}</span></div>
-        <div class="player-list">${playerRows}</div>
-        ${spectatorPanel}
-      </section>
-      ${trueSpectator ? '' : dueCapsule}
-      <section class="panel side-tabs">
-        <div class="tabs-head ${trueSpectator ? 'tabs-head--spectator' : ''}" data-slider data-slider-key="sidebar-tabs">
-          <span class="capsule-thumb" aria-hidden="true"></span>
-          <button class="tab-btn ${ui.tab === 'log' ? 'active' : ''}" type="button" data-act="tab" data-tab="log">动态</button>
-          ${trueSpectator ? '' : `<button class="tab-btn ${ui.tab === 'trade' ? 'active' : ''}" type="button" data-act="tab" data-tab="trade">交易${tradeBadge}</button>`}
-          ${trueSpectator ? '' : `<button class="tab-btn ${ui.tab === 'assets' ? 'active' : ''}" type="button" data-act="tab" data-tab="assets">资产</button>`}
-          ${trueSpectator ? '' : `<button class="tab-btn ${ui.tab === 'bank' ? 'active' : ''}" type="button" data-act="tab" data-tab="bank">银行</button>`}
-          <button class="tab-btn ${ui.tab === 'chat' ? 'active' : ''}" type="button" data-act="tab" data-tab="chat">聊天${chatBadge}</button>
-        </div>
-        <div class="tab-body ${ui.tab === 'chat' ? 'chat-mode' : ''}" data-log-body>${tabContent}</div>
-        ${ui.tab === 'log' && !trueSpectator ? `<div class="side-dashboard-wrap">${logDashboardHTML()}</div>` : ''}
-      </section>
-      <div class="side-footer"><span>房间 ${esc(s.code)}</span><span>${phaseLabel(g)}</span>${s.hostId === ui.meId ? '<button class="side-rule-btn danger" type="button" data-act="closeRoom">关闭房间</button>' : ''}<button class="side-rule-btn" type="button" data-act="theme">主题</button><button class="side-rule-btn" type="button" data-act="help">规则</button></div>`;
+    const playersHTML = `
+      <div class="side-head"><span class="side-title">牌桌</span><span class="side-sub">${g.phase === 'ended' ? 'FINAL' : `ROUND ${g.round}`}</span></div>
+      <div class="player-list">${playerRows}</div>
+      ${spectatorPanel}`;
+    const tabsHeadHTML = `
+      <span class="capsule-thumb" aria-hidden="true"></span>
+      <button class="tab-btn ${ui.tab === 'log' ? 'active' : ''}" type="button" data-act="tab" data-tab="log">动态</button>
+      ${trueSpectator ? '' : `<button class="tab-btn ${ui.tab === 'trade' ? 'active' : ''}" type="button" data-act="tab" data-tab="trade">交易${tradeBadge}</button>`}
+      ${trueSpectator ? '' : `<button class="tab-btn ${ui.tab === 'assets' ? 'active' : ''}" type="button" data-act="tab" data-tab="assets">资产</button>`}
+      ${trueSpectator ? '' : `<button class="tab-btn ${ui.tab === 'bank' ? 'active' : ''}" type="button" data-act="tab" data-tab="bank">银行</button>`}
+      <button class="tab-btn ${ui.tab === 'chat' ? 'active' : ''}" type="button" data-act="tab" data-tab="chat">聊天${chatBadge}</button>`;
+    const footerHTML = `<span>房间 ${esc(s.code)}</span><span>${phaseLabel(g)}</span>${s.hostId === ui.meId ? '<button class="side-rule-btn danger" type="button" data-act="closeRoom">关闭房间</button>' : ''}<button class="side-rule-btn" type="button" data-act="theme">主题</button><button class="side-rule-btn" type="button" data-act="help">规则</button>`;
+    const showDashboard = ui.tab === 'log' && !trueSpectator;
+    const dashboardHTML = showDashboard ? logDashboardHTML() : '';
+    const sidebar = $('#sidebar');
+    if (!sidebar.querySelector('[data-side="players"]')) {
+      sidebar.innerHTML = `
+        <section class="panel side-players" data-side="players"></section>
+        <div data-side="due"></div>
+        <section class="panel side-tabs">
+          <div class="tabs-head" data-slider data-slider-key="sidebar-tabs" data-side="tabs-head"></div>
+          <div class="tab-body" data-log-body data-side="tab-body"></div>
+          <div class="side-dashboard-wrap" data-side="dashboard" hidden></div>
+          <button class="side-jump" type="button" data-act="sideJump" id="sideJump" hidden></button>
+        </section>
+        <div class="side-footer" data-side="footer"></div>`;
+    }
+    const patchSidebarPart = (part, html) => {
+      const el = sidebar.querySelector(`[data-side="${part}"]`);
+      if (!el) return;
+      if (el._lastSidebarHtml === html) return;
+      el.innerHTML = html;
+      el._lastSidebarHtml = html;
+    };
+    patchSidebarPart('players', playersHTML);
+    const dueSlot = sidebar.querySelector('[data-side="due"]');
+    if (dueSlot) {
+      dueSlot.hidden = trueSpectator;
+      if (!trueSpectator) patchSidebarPart('due', dueCapsule);
+      else {
+        dueSlot.innerHTML = '';
+        dueSlot._lastSidebarHtml = '';
+      }
+    }
+    const tabsHeadEl = sidebar.querySelector('[data-side="tabs-head"]');
+    if (tabsHeadEl) {
+      tabsHeadEl.classList.toggle('tabs-head--spectator', trueSpectator);
+      patchSidebarPart('tabs-head', tabsHeadHTML);
+    }
+    const tabBodyEl = sidebar.querySelector('[data-side="tab-body"]');
+    if (tabBodyEl) {
+      tabBodyEl.classList.toggle('chat-mode', ui.tab === 'chat');
+      patchSidebarPart('tab-body', tabContent);
+    }
+    const dashboardEl = sidebar.querySelector('[data-side="dashboard"]');
+    if (dashboardEl) {
+      dashboardEl.hidden = !showDashboard;
+      if (dashboardEl._lastSidebarHtml !== dashboardHTML) {
+        dashboardEl.innerHTML = dashboardHTML;
+        dashboardEl._lastSidebarHtml = dashboardHTML;
+      }
+    }
+    patchSidebarPart('footer', footerHTML);
+    const jumpBtn = sidebar.querySelector('#sideJump');
+    if (jumpBtn) {
+      const dashboardHeight = showDashboard && dashboardEl ? dashboardEl.offsetHeight : 0;
+      jumpBtn.style.bottom = `${dashboardHeight + 10}px`;
+    }
 
     const newTabBody = $('[data-log-body]');
     if (newTabBody) {
       if (ui.tab === 'log') {
         newTabBody.scrollTop = sameSidebarTab && !logAtBottom ? oldTabScrollTop : newTabBody.scrollHeight;
+        if (!sameSidebarTab || logAtBottom) ui.logJumpSeenId = latestLogId();
       } else if (ui.tab !== 'chat' && sameSidebarTab) {
         newTabBody.scrollTop = oldTabScrollTop;
+      }
+    }
+    const newChatList = ui.tab === 'chat' ? document.querySelector('#sidebar .chat-list') : null;
+    if (newChatList) {
+      if (!sameSidebarTab || chatAtBottom) {
+        ui.chatJumpSeenId = chatLatestId(s.chat);
+      } else {
+        newChatList.scrollTop = oldChatScrollTop;
       }
     }
     ui.sidebarRenderedTab = ui.tab;
     if (ui.tab === 'chat') {
       if (chatWasFocused) ui.chatFocused = true;
-      requestAnimationFrame(() => {
-        scrollChatToBottom();
-        restoreChatFocus();
-      });
+      if (!sameSidebarTab || chatAtBottom) {
+        requestAnimationFrame(() => {
+          scrollChatToBottom();
+          restoreChatFocus();
+          updateSideJumpButton();
+        });
+      } else {
+        requestAnimationFrame(restoreChatFocus);
+      }
     }
+    updateSideJumpButton();
     void meP;
     void cp;
     syncCapsuleSliders();
@@ -2946,6 +3219,7 @@
         if (incoming) {
           actions = `
             <button class="btn btn-primary btn-sm" type="button" data-act="tradeAccept" data-id="${esc(trade.id)}" ${busy ? 'disabled' : ''}>接受交易</button>
+            <button class="btn btn-dark btn-sm" type="button" data-act="tradeCounter" data-id="${esc(trade.id)}" ${busy ? 'disabled' : ''}>还价</button>
             <button class="btn btn-ghost btn-sm" type="button" data-act="tradeReject" data-id="${esc(trade.id)}">拒绝</button>`;
         } else if (outgoing) {
           actions = `<button class="btn btn-ghost btn-sm" type="button" data-act="tradeCancel" data-id="${esc(trade.id)}">取消邀请</button>`;
@@ -4143,6 +4417,9 @@
     const prefill = ui.tradePrefill || {};
     const prefillGive = new Set(prefill.giveProps || []);
     const prefillWant = new Set(prefill.wantProps || []);
+    const countering = Boolean(prefill.counterId);
+    const prefillGiveCash = Math.max(0, Number(prefill.giveCash) || 0);
+    const prefillWantCash = Math.max(0, Number(prefill.wantCash) || 0);
     const propPicker = (props, name, checked) => {
       if (!props.length) return '<p class="modal-note" style="padding:4px 2px">没有可用于交易的地产。</p>';
       return `<div class="prop-picker">${props.map((tile) => {
@@ -4160,8 +4437,8 @@
     const targetP = playerById(ui.tradeTargetId);
     return modalShell({
       eyebrow: 'NEGOTIATION · TRADE',
-      title: '发起交易',
-      sub: '现金 + 地产自由组合，对方接受后立即交割；可同时保留多笔待处理邀请。',
+      title: countering ? '交易还价' : '发起交易',
+      sub: countering ? '还价会替换原交易邀请；对方接受后立即交割。' : '现金 + 地产自由组合，对方接受后立即交割；可同时保留多笔待处理邀请。',
       dismissible: true,
       wide: true,
       body: `
@@ -4173,24 +4450,26 @@
           <div class="trade-col">
             <div class="trade-col-title"><span class="dot" style="--player-color:${esc(meP.color)}"></span>${esc(meP.name)} 提供</div>
             ${propPicker(myProps, 'giveProps', prefillGive)}
-            <div class="field"><span>现金 ${money(meP.cash)} 可用</span><input id="tradeGiveCash" type="number" min="0" step="100" value="0" placeholder="0"></div>
+            <div class="field"><span>现金 ${money(meP.cash)} 可用</span><input id="tradeGiveCash" type="number" min="0" step="100" value="${prefillGiveCash}" placeholder="0"></div>
             <div class="trade-total">你提供的地产与现金将交给对方。</div>
           </div>
           <div class="trade-vs">⇄</div>
           <div class="trade-col">
             <div class="trade-col-title"><span class="dot" style="--player-color:${esc(targetP.color)}"></span>${esc(targetP.name)} 提供</div>
             ${propPicker(theirProps, 'wantProps', prefillWant)}
-            <div class="field"><span>现金 ${money(targetP.cash)} 可用</span><input id="tradeWantCash" type="number" min="0" step="100" value="0" placeholder="0"></div>
+            <div class="field"><span>现金 ${money(targetP.cash)} 可用</span><input id="tradeWantCash" type="number" min="0" step="100" value="${prefillWantCash}" placeholder="0"></div>
             <div class="trade-total">对方提供的地产与现金将交给你。</div>
           </div>
         </div>
         <div style="margin-top:14px">
-          <div class="trade-col-title">交易对象</div>
-          <div class="trade-target">
-            ${otherPlayers.map((p) => `<button type="button" class="target-pill ${p.id === ui.tradeTargetId ? 'active' : ''}" data-act="tradeTarget" data-id="${esc(p.id)}">${esc(p.emoji)} ${esc(p.name)}${p.online ? '' : ' · 离线'}</button>`).join('')}
-          </div>
+          <div class="trade-col-title">${countering ? '还价对象' : '交易对象'}</div>
+          ${countering
+            ? `<div class="trade-target trade-target-fixed"><span class="target-pill active">${esc(targetP.emoji)} ${esc(targetP.name)}</span><span class="trade-counter-note">还价提交后会替换原邀请，不能在这里更换对象。</span></div>`
+            : `<div class="trade-target">
+              ${otherPlayers.map((p) => `<button type="button" class="target-pill ${p.id === ui.tradeTargetId ? 'active' : ''}" data-act="tradeTarget" data-id="${esc(p.id)}">${esc(p.emoji)} ${esc(p.name)}${p.online ? '' : ' · 离线'}</button>`).join('')}
+            </div>`}
           <div class="field" style="margin-top:10px"><span>附言（可选，最多 80 字）</span>
-            <textarea id="tradeMessage" maxlength="80" placeholder="例如：这条街对你没用，换点现金如何？"></textarea>
+            <textarea id="tradeMessage" maxlength="80" placeholder="例如：这条街对你没用，换点现金如何？">${esc(prefill.message || '')}</textarea>
           </div>
         </div>
         <div id="tradeReview" class="trade-review"></div>
@@ -4198,7 +4477,7 @@
       `,
       foot: `
         <button class="btn btn-ghost" type="button" data-act="closeModal">取消</button>
-        <button class="btn btn-primary" type="button" data-act="tradeSend">发出邀请</button>`
+        <button class="btn btn-primary" type="button" data-act="tradeSend">${countering ? '发出还价' : '发出邀请'}</button>`
     });
   }
 
@@ -4659,8 +4938,8 @@
       closeModalAnimated();
       return;
     }
-    if (ui.motionLock && !['theme', 'themeChoice', 'closeTheme', 'contrast', 'language', 'languagePick', 'languageStress', 'languageConfirm', 'languageCancel', 'help', 'closeModal', 'chatSend'].includes(act)) return;
-    if (ui.busy && !['copyInvite', 'copyCode', 'sound', 'tab', 'tradeTarget', 'help', 'showResult', 'theme', 'themeChoice', 'closeTheme', 'contrast', 'language', 'languagePick', 'languageStress', 'languageConfirm', 'languageCancel', 'chatSend'].includes(act)) return;
+    if (ui.motionLock && !['theme', 'themeChoice', 'closeTheme', 'contrast', 'language', 'languagePick', 'languageStress', 'languageConfirm', 'languageCancel', 'help', 'closeModal', 'chatSend', 'sideJump'].includes(act)) return;
+    if (ui.busy && !['copyInvite', 'copyCode', 'sound', 'tab', 'tradeTarget', 'help', 'showResult', 'theme', 'themeChoice', 'closeTheme', 'contrast', 'language', 'languagePick', 'languageStress', 'languageConfirm', 'languageCancel', 'chatSend', 'sideJump'].includes(act)) return;
 
     if (act === 'theme') {
       ui.themeOpen = !ui.themeOpen;
@@ -4727,6 +5006,20 @@
     }
     if (act === 'clearOwnerFocus') {
       clearOwnerFocus();
+      return;
+    }
+    if (act === 'sideJump') {
+      const body = ui.tab === 'chat' ? document.querySelector('#sidebar .chat-list') : $('[data-log-body]');
+      if (body) {
+        body.scrollTop = body.scrollHeight;
+        if (ui.tab === 'log') ui.logJumpSeenId = latestLogId();
+        else if (ui.tab === 'chat') {
+          ui.chatJumpSeenId = chatLatestId(ui.state.chat);
+          markChatSeen();
+        }
+        updateSideJumpButton();
+      }
+      sfx('click');
       return;
     }
     if (act === 'spectateLobby') {
@@ -5386,20 +5679,40 @@
         toast('请选择交易对象。', 'error');
         return;
       }
-      const result = await sendAction('game.tradePropose', {
+      const counterId = ui.tradePrefill && ui.tradePrefill.counterId;
+      const tradeAction = counterId ? 'game.tradeCounter' : 'game.tradePropose';
+      const tradePayload = {
         toId: ui.tradeTargetId,
         giveProps,
         wantProps,
         giveCash,
         wantCash,
         message
-      });
+      };
+      if (counterId) tradePayload.id = counterId;
+      const result = await sendAction(tradeAction, tradePayload);
       if (result.ok) {
         ui.manualModal = null;
         ui.tradePrefill = null;
         ui.forceModal = false;
         renderModals();
       }
+      return;
+    }
+    if (act === 'tradeCounter') {
+      const trade = ((ui.state && ui.state.game && ui.state.game.trades) || []).find((item) => item.id === el.dataset.id);
+      if (!trade || trade.toId !== ui.meId) return;
+      ui.tradeTargetId = trade.fromId;
+      ui.tradePrefill = {
+        counterId: trade.id,
+        giveProps: (trade.wantProps || []).slice(),
+        wantProps: (trade.giveProps || []).slice(),
+        giveCash: Number(trade.wantCash) || 0,
+        wantCash: Number(trade.giveCash) || 0,
+        message: ''
+      };
+      openManualModal('tradeCreate');
+      sfx('click');
       return;
     }
     if (act === 'tradeAccept') {
@@ -5566,6 +5879,10 @@
           if (ui.sidebarRenderQueued && ui.state && ui.state.game) renderSidebar();
         }, 0);
       }
+    }, true);
+    document.addEventListener('scroll', (event) => {
+      const target = event.target;
+      if (target && target.matches && (target.matches('#sidebar [data-log-body]') || target.matches('#sidebar .chat-list'))) updateSideJumpButton();
     }, true);
     document.addEventListener('pointerover', (event) => {
       if (event.pointerType === 'touch' || event.pointerType === 'pen') return;

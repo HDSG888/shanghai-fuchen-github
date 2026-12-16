@@ -1174,6 +1174,45 @@ test('其他玩家处理决策时仍可办理银行业务', () => {
   assert.throws(() => perform(game, 'a', 'bankDeposit', { amount: 1000 }), /当前阶段无法办理银行业务/);
 });
 
+test('交易还价会原子替换原邀请，非法还价保留原邀请', () => {
+  const game = makeGame(2);
+  game.properties[3].ownerId = 'b';
+  perform(game, 'a', 'tradePropose', {
+    toId: 'b',
+    giveProps: [],
+    wantProps: [3],
+    giveCash: 1000,
+    wantCash: 0
+  });
+  const originalId = game.trades[0].id;
+  assert.throws(() => perform(game, 'b', 'tradeCounter', {
+    id: originalId,
+    toId: 'a',
+    giveProps: [3],
+    wantProps: [],
+    giveCash: 0,
+    wantCash: 999999
+  }), /现金/);
+  assert.equal(game.trades.length, 1);
+  assert.equal(game.trades[0].id, originalId);
+
+  perform(game, 'b', 'tradeCounter', {
+    id: originalId,
+    toId: 'a',
+    giveProps: [3],
+    wantProps: [],
+    giveCash: 0,
+    wantCash: 1100,
+    message: '这块地我要 1100。'
+  });
+  assert.equal(game.trades.length, 1);
+  assert.notEqual(game.trades[0].id, originalId);
+  assert.equal(game.trades[0].fromId, 'b');
+  assert.equal(game.trades[0].toId, 'a');
+  assert.deepEqual(game.trades[0].giveProps, [3]);
+  assert.equal(game.trades[0].wantCash, 1100);
+});
+
 test('非法操作被拒绝', () => {
   const game = makeGame(2);
   assert.throws(() => perform(game, 'b', 'roll', {}, [1, 1]), /不是你的回合/);
