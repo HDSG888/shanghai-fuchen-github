@@ -1248,6 +1248,22 @@ test('两人局不能使用免租', () => {
   );
 });
 
+test('房主可关闭免租功能，关闭后禁止设置且不再免租', () => {
+  assert.equal(makeGame(3).settings.rentFreeEnabled, true);
+  assert.equal(makeGame(3, { rentFreeEnabled: 'off' }).settings.rentFreeEnabled, false);
+  const game = makeGame(3, { rentFreeEnabled: false });
+  assert.throws(
+    () => perform(game, 'b', 'rentFree', { targetId: 'a', enabled: true }),
+    /已关闭免租/
+  );
+  game.rentFree = { b: ['a'] };
+  game.properties[3].ownerId = 'b';
+  player(game, 'a').position = 0;
+  game.turn.playerId = 'a';
+  perform(game, 'a', 'roll', {}, [1, 2]);
+  assert.equal(game.pending.type, 'rent');
+});
+
 test('非法操作被拒绝', () => {
   const game = makeGame(2);
   assert.throws(() => perform(game, 'b', 'roll', {}, [1, 1]), /不是你的回合/);

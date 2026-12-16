@@ -53,7 +53,8 @@ const DEFAULT_SETTINGS = Object.freeze({
   buildRule: 'landing',
   jailRounds: 1,
   bankReserve: 250000,
-  aiSpeed: 'standard'
+  aiSpeed: 'standard',
+  rentFreeEnabled: true
 });
 
 function normalizeSettings(raw) {
@@ -78,6 +79,7 @@ function normalizeSettings(raw) {
     ? Number(src.jailRounds)
     : DEFAULT_SETTINGS.jailRounds;
   const aiSpeed = ['fast', 'standard', 'realistic'].includes(src.aiSpeed) ? src.aiSpeed : DEFAULT_SETTINGS.aiSpeed;
+  const rentFreeEnabled = src.rentFreeEnabled !== false && src.rentFreeEnabled !== 'off' && src.rentFreeEnabled !== 'false';
   const preset = BOARD_PRESETS[boardSize];
   const rawBank = Number(src.bankReserve);
   const bankReserve = Math.min(
@@ -87,7 +89,7 @@ function normalizeSettings(raw) {
       Math.round((Number.isFinite(rawBank) ? rawBank : preset.bankReserve) / BANK_RESERVE_STEP) * BANK_RESERVE_STEP
     )
   );
-  return { startingCash, winMode, roundLimit, turnSeconds, boardSize, buildRule, jailRounds, bankReserve, aiSpeed };
+  return { startingCash, winMode, roundLimit, turnSeconds, boardSize, buildRule, jailRounds, bankReserve, aiSpeed, rentFreeEnabled };
 }
 
 function activePlayers(game) {
@@ -631,7 +633,7 @@ function resolveLanding(game, player, options) {
     }
     const rent = calcRent(game, tile, owner, opts);
     if (rent <= 0) return;
-    if (game.players.length >= 3 && rentFreeIncludes(game, owner.id, player.id)) {
+    if (game.settings.rentFreeEnabled !== false && game.players.length >= 3 && rentFreeIncludes(game, owner.id, player.id)) {
       addLog(game, 'rentfree', `${player.name} 落在 ${owner.name} 的「${tile.name}」，${owner.name} 对 ${player.name} 免租，免付 ${formatMoney(rent)}。`, {
         cat: 'rent',
         playerId: owner.id,
@@ -1935,6 +1937,7 @@ function rentFreeIncludes(game, protectorId, targetId) {
 
 function rentFreeAction(game, playerId, payload) {
   const player = requirePlayer(game, playerId);
+  if (game.settings.rentFreeEnabled === false) fail('本局已关闭免租功能。', 'RENT_FREE_DISABLED');
   if (game.players.length < 3) fail('免租只适用于三人及以上棋局。', 'RENT_FREE_PLAYERS');
   if (game.phase === 'ended') fail('游戏已经结束。', 'GAME_OVER');
   if (player.bankrupt) fail('已淘汰玩家不能设置免租。', 'BANKRUPT');

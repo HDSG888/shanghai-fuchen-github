@@ -525,6 +525,7 @@ function botProposalStep(room) {
 function botRentFreeStep(room) {
   const game = room && room.game;
   if (!game || game.phase !== 'awaitRoll') return false;
+  if (game.settings.rentFreeEnabled === false) return false;
   if (game.players.length < 3 || game.settings.winMode !== 'survival') return false;
   const actorId = activeGameActor(game);
   if (!actorId || !aiControlled(room, actorId)) return false;

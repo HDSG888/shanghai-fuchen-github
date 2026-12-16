@@ -2100,6 +2100,10 @@
           <label>AI 行动节奏 <span class="setting-range">默认标准；只影响 AI 步进间隔，开局后锁定</span></label>
           ${settingOptions('aiSpeed', ['fast', 'standard', 'realistic'], settings.aiSpeed || 'standard', ['最快 0.8s', '标准 1.4s', '拟真 2.1s'], false)}
         </div>
+        <div class="settings-row">
+          <label>免租功能 <span class="setting-range">仅 3 人及以上棋局生效；默认开启；开局后锁定</span></label>
+          ${settingOptions('rentFreeEnabled', ['on', 'off'], settings.rentFreeEnabled === false ? 'off' : 'on', ['开启', '关闭'], false)}
+        </div>
         ${settings.winMode === 'rounds' ? `
         <div class="settings-row">
           <label>轮次上限（每人行动一次为一轮）</label>
@@ -2111,12 +2115,13 @@
         <div class="settings-row"><label>入狱停留回合</label><div class="lobby-static">${settings.jailRounds || 1} 回合</div></div>
         <div class="settings-row"><label>胜利条件</label><div class="lobby-static">${settings.winMode === 'rounds' ? `限定 ${settings.roundLimit} 轮，资产最高者胜` : '最后未破产者获胜'}</div></div>
         <div class="settings-row"><label>AI 行动节奏</label><div class="lobby-static">${settings.aiSpeed === 'fast' ? '最快 0.8 秒' : settings.aiSpeed === 'realistic' ? '拟真 2.1 秒' : '标准 1.4 秒'}</div></div>
+        <div class="settings-row"><label>免租功能</label><div class="lobby-static">${settings.rentFreeEnabled === false ? '关闭' : '开启（仅 3 人及以上）'}</div></div>
       `;
     const settingsPanel = `
       <div class="settings-basic">${basicSettings}${aiSetting}</div>
       <div class="lobby-advanced-head">
         <button class="lobby-advanced-toggle" type="button" data-act="lobbyAdvanced" aria-expanded="${ui.lobbyAdvanced ? 'true' : 'false'}" aria-controls="lobbyAdvancedRows">
-          <span class="lobby-advanced-label"><b>高级设置</b><small><span>每回合限时</span><i>·</i><span>入狱停留回合</span><i>·</i><span>胜利条件</span><i>·</i><span>AI 节奏</span></small></span>
+          <span class="lobby-advanced-label"><b>高级设置</b><small><span>每回合限时</span><i>·</i><span>入狱停留回合</span><i>·</i><span>胜利条件</span><i>·</i><span>AI 节奏</span><i>·</i><span>免租</span></small></span>
           <span class="lobby-advanced-action">${ui.lobbyAdvanced ? '收起' : '展开'}</span>
         </button>
       </div>
@@ -2791,7 +2796,7 @@
         <div class="side-observers-names">${spectatorList.map((v) => `<span>${esc(v.name)}</span>`).join('')}</div>
       </div>` : '';
     const players = s.players.slice().sort((a, b) => a.seat - b.seat);
-    const rentFreeTargets = new Set(((g.rentFree || {})[ui.meId] || []));
+    const rentFreeTargets = new Set(g.settings.rentFreeEnabled === false ? [] : ((g.rentFree || {})[ui.meId] || []));
     const playerRows = players.map((p) => {
       const props = ownedProps(p.id).length;
       const levels = buildingLevels(p.id);
@@ -4499,7 +4504,7 @@
     const g = ui.state.game;
     const meP = me();
     const rentFreeActive = ((g.rentFree || {})[ui.meId] || []).includes(p.id);
-    const canSetRentFree = ui.state.players.length >= 3 && g.phase !== 'ended' && meP && !meP.bankrupt && !isPassiveSelf() && p.id !== ui.meId && !p.bankrupt;
+    const canSetRentFree = g.settings.rentFreeEnabled !== false && ui.state.players.length >= 3 && g.phase !== 'ended' && meP && !meP.bankrupt && !isPassiveSelf() && p.id !== ui.meId && !p.bankrupt;
     const props = ownedProps(id);
     const typeCounts = {
       property: props.filter((t) => t.type === 'property').length,
