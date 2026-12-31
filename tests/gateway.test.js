@@ -9,6 +9,7 @@ const path = require('path');
 const crypto = require('crypto');
 const http = require('node:http');
 const zlib = require('node:zlib');
+const { listenSafe } = require('./safe-listen');
 
 process.env.HOST = '127.0.0.1';
 process.env.CLOUD_GAME_PORT = '39771'; // nothing listens here in this test
@@ -26,7 +27,7 @@ function code() {
 }
 
 test.before(async () => {
-  await new Promise((resolve) => app.server.listen(0, '127.0.0.1', resolve));
+  await listenSafe(app.server);
   base = `http://127.0.0.1:${app.server.address().port}`;
 });
 

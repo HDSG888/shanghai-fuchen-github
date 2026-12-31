@@ -7,6 +7,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { listenSafe } = require('./safe-listen');
 
 process.env.HOST = '127.0.0.1';
 process.env.CLOUD_LOG_DIR = require('path').join(require('os').tmpdir(), 'shanghai-fuchen-test-logs');
@@ -75,8 +76,8 @@ async function readSseUntil(streamRes, needle, timeout = 5000) {
 }
 
 test.before(async () => {
-  await new Promise((resolve) => hostApp.server.listen(0, '127.0.0.1', resolve));
-  await new Promise((resolve) => cloudApp.server.listen(0, '127.0.0.1', resolve));
+  await listenSafe(hostApp.server);
+  await listenSafe(cloudApp.server);
   hostBase = `http://127.0.0.1:${hostApp.server.address().port}`;
   cloudBase = `http://127.0.0.1:${cloudApp.server.address().port}`;
   bridge = createRelayBridge({

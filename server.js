@@ -27,6 +27,8 @@ const MAX_PLAYERS = 6;
 const NAME_LIMIT = 12;
 const AI_TAKEOVER_SUFFIX = ' AI托管中';
 const AI_DIFFICULTY_VALUES = ['easy', 'standard'];
+// 未解锁全人机权限的房间，若整局所有未破产玩家都由 AI 控制，最多保留 5 分钟。
+const ALL_BOT_ROOM_TTL_MS = Math.max(500, Number(process.env.ALL_BOT_ROOM_TTL_MS) || 5 * 60 * 1000);
 
 /** 房主端云端中转桥（仅在有 RELAY_URL 且作为主程序启动时创建）。 */
 let relayBridge = null;
@@ -291,6 +293,7 @@ function createRoom(hostName, client, options) {
     aiDifficulty: 'standard',
     allowAllBots: false,
     allBotsMode: false,
+    allBotSince: 0,
     isPublic: true,
     passwordSalt: null,
     passwordHash: null,
@@ -666,6 +669,13 @@ function stepBotRoom(room) {
   botActionStep(room);
 }
 
+function isAllAiBattleRoom(room) {
+  if (!room || room.phase !== 'playing' || !room.game || room.game.phase === 'ended') return false;
+  const alive = room.game.players.filter((player) => !player.bankrupt);
+  if (!alive.length) return false;
+  return alive.every((player) => aiControlled(room, player.id));
+}
+
 function closeRoom(room, message) {
   if (!room) return;
   Array.from(room.clients || []).forEach((client) => {
@@ -853,6 +863,7 @@ function startGame(room, options) {
     }
   });
   room.allBotsMode = allBots;
+  room.allBotSince = 0;
   room.botTradeAttempts = new Map();
 
   room.game = Engine.createGame(
@@ -1574,7 +1585,20 @@ const AI_SPEED_DELAY = { fast: 800, standard: 1400, realistic: 2100 };
 const botTimer = setInterval(() => {
   const now = Date.now();
   rooms.forEach((room) => {
-    if (!room.game || room.phase !== 'playing' || room.game.phase === 'ended') return;
+    if (!room.game || room.phase !== 'playing' || room.game.phase === 'ended') {
+      room.allBotSince = 0;
+      return;
+    }
+    if (room.allowAllBots || !isAllAiBattleRoom(room)) {
+      room.allBotSince = 0;
+    } else if (!room.allBotSince) {
+      room.allBotSince = now;
+    } else if (now - room.allBotSince >= ALL_BOT_ROOM_TTL_MS) {
+      const minutes = Math.max(1, Math.round(ALL_BOT_ROOM_TTL_MS / 60000));
+      console.log(`[room] all-bot timeout code=${room.code} ttlMs=${ALL_BOT_ROOM_TTL_MS}`);
+      closeRoom(room, `全人机对局无人操作超过 ${minutes} 分钟，房间已自动关闭。`);
+      return;
+    }
     const speed = (room.game.settings && room.game.settings.aiSpeed) || 'standard';
     const delay = AI_SPEED_DELAY[speed] || AI_SPEED_DELAY.standard;
     if (now - (room.lastBotTick || 0) < delay) return;

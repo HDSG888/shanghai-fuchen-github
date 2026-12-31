@@ -8,15 +8,19 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
 const zlib = require('node:zlib');
+const { listenSafe } = require('./safe-listen');
 
 process.env.HOST = '127.0.0.1';
+process.env.ALL_BOT_ROOM_TTL_MS = '1000';
 const app = require('../server.js');
+const ALL_BOT_TTL_MS = 1000;
 
 let base = '';
 const streams = [];
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 test.before(async () => {
-  await new Promise((resolve) => app.server.listen(0, '127.0.0.1', resolve));
+  await listenSafe(app.server);
   base = `http://127.0.0.1:${app.server.address().port}`;
 });
 
@@ -247,4 +251,55 @@ test('静态资源自动 gzip/brotli 压缩，并用 ETag 返回 304；keep-aliv
 
   assert.equal(app.server.keepAliveTimeout, 65000);
   assert.equal(app.server.headersTimeout, 70000);
+});
+
+test('未解锁权限的全人机对局超时自动关闭；取回操作会重新计时', async () => {
+  const created = await post('/api/create', { name: '全人机超时房主' });
+  assert.equal(created.status, 200);
+  const { code, token } = created.body;
+  const added = await post('/api/action', { code, token, action: 'lobby.addBot', payload: {} });
+  assert.equal(added.status, 200);
+  const ready = await post('/api/action', { code, token, action: 'lobby.ready', payload: { ready: true } });
+  assert.equal(ready.status, 200);
+  const started = await post('/api/action', { code, token, action: 'lobby.start', payload: {} });
+  assert.equal(started.status, 200);
+  const room = app.rooms.get(code);
+  assert.ok(room);
+  assert.equal(room.allowAllBots, false);
+
+  const firstTakeover = await post('/api/action', { code, token, action: 'ai.takeover', payload: {} });
+  assert.equal(firstTakeover.status, 200);
+  await sleep(350);
+  assert.ok(room.allBotSince > 0, '所有未破产玩家交给 AI 后应开始计时');
+  const resumed = await post('/api/action', { code, token, action: 'ai.resume', payload: {} });
+  assert.equal(resumed.status, 200);
+  await sleep(500);
+  assert.ok(app.rooms.has(code), '取回操作后房间不应被关闭');
+  assert.equal(room.allBotSince, 0, '取回操作后计时应清零');
+
+  const secondTakeover = await post('/api/action', { code, token, action: 'ai.takeover', payload: {} });
+  assert.equal(secondTakeover.status, 200);
+  await sleep(ALL_BOT_TTL_MS + 400);
+  assert.equal(app.rooms.has(code), false, '未解锁权限的全人机对局应超时关闭');
+});
+
+test('解锁全人机权限的房间不受超时回收限制', async () => {
+  const created = await post('/api/create', { name: '全人机权限房主' });
+  assert.equal(created.status, 200);
+  const { code, token } = created.body;
+  const added = await post('/api/action', { code, token, action: 'lobby.addBot', payload: {} });
+  assert.equal(added.status, 200);
+  const room = app.rooms.get(code);
+  const unlock = await post('/api/action', { code, token, action: 'lobby.unlockAllBots', payload: {} });
+  assert.equal(unlock.status, 200);
+  assert.equal(room.allowAllBots, true);
+  const started = await post('/api/action', { code, token, action: 'lobby.startAllBots', payload: {} });
+  assert.equal(started.status, 200);
+  assert.equal(room.allBotsMode, true);
+
+  await sleep(ALL_BOT_TTL_MS + 500);
+  assert.equal(app.rooms.has(code), true, '解锁过全人机权限的房间不应被超时回收');
+  const closed = await post('/api/action', { code, token, action: 'room.close', payload: {} });
+  assert.equal(closed.status, 200);
+  assert.equal(app.rooms.has(code), false);
 });

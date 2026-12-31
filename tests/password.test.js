@@ -3,6 +3,7 @@
 // Password-protected rooms: created on the host server only.
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { listenSafe } = require('./safe-listen');
 
 process.env.HOST = '127.0.0.1';
 const app = require('../server.js');
@@ -10,7 +11,7 @@ const app = require('../server.js');
 let base = '';
 
 test.before(async () => {
-  await new Promise((resolve) => app.server.listen(0, '127.0.0.1', resolve));
+  await listenSafe(app.server);
   base = `http://127.0.0.1:${app.server.address().port}`;
 });
 
