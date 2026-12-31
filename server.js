@@ -8,6 +8,7 @@ const crypto = require('crypto');
 const Engine = require('./game/engine');
 const BotAI = require('./game/ai');
 const D = require('./public/data.js');
+const { sendStatic } = require('./static-cache');
 
 const PORT = Number(process.env.PORT) || 8787;
 const HOST = process.env.HOST || '0.0.0.0';
@@ -1354,19 +1355,19 @@ function serveStatic(req, res, pathname) {
     }
     const ext = path.extname(filePath).toLowerCase();
     const noCache = ['.html', '.js', '.css', '.json'].includes(ext);
-    const headers = {
-      'Content-Type': MIME[ext] || 'application/octet-stream',
-      'Cache-Control': noCache ? 'no-cache, no-store, must-revalidate' : 'public, max-age=300',
-      'X-Content-Type-Options': 'nosniff'
-    };
-    res.writeHead(200, headers);
-    if (req.method === 'HEAD') {
-      res.end();
-      return;
-    }
-    fs.createReadStream(filePath)
-      .on('error', () => res.destroy())
-      .pipe(res);
+    sendStatic(
+      req,
+      res,
+      filePath,
+      stat,
+      MIME[ext] || 'application/octet-stream',
+      noCache ? 'no-cache' : 'public, max-age=300'
+    ).catch(() => {
+      if (!res.headersSent) json(res, 500, { ok: false, error: '读取静态资源失败。' });
+      else {
+        try { res.destroy(); } catch (e) { void e; }
+      }
+    });
   });
 }
 
@@ -1526,6 +1527,11 @@ const server = http.createServer((req, res) => {
     json(res, 500, { ok: false, error: '服务器内部错误。', code: 'SERVER' });
   });
 });
+
+// 回合制操作之间可能停顿超过 Node 默认 5 秒 keep-alive；
+// 延长空闲连接寿命，避免下一次操作重新经历 TCP 建连（跨洋链路约多 300ms）。
+server.keepAliveTimeout = 65000;
+server.headersTimeout = 70000;
 
 server.on('error', (err) => {
   if (err.code === 'EADDRINUSE') {

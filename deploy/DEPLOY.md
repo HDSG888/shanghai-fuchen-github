@@ -1,6 +1,6 @@
-# 商海浮沉 · 联机大富翁 v4.2.1 — 云端入口部署指南
+# 商海浮沉 · 联机大富翁 v4.2.2 — 云端入口部署指南
 
-## 架构（v4.2.1）
+## 架构（v4.2.2）
 
 ```
 房主电脑（下载云端版）：
@@ -94,7 +94,7 @@ bash /opt/shanghai-fuchen/start-relay.sh
 ## 三、门户与功能
 
 - `GET /`：门户（开始游戏 / 下载游戏 / 云端游玩 + `?` 指引）；`/?room=CODE` 会 302 到 `/play?room=CODE`。
-- `GET /download`：下载页；局域网版 v3.9.9（纯局域网）、云端版 v4.2.1；链接从 GitHub Releases 拉取（网关 `/api/downloads`，缓存 10 分钟），下载流量走 GitHub。**发布新版本时需要把 zip 上传到 GitHub Releases**。
+- `GET /download`：下载页；局域网版 v3.9.9（纯局域网）、云端版 v4.2.2；链接从 GitHub Releases 拉取（网关 `/api/downloads`，缓存 10 分钟），下载流量走 GitHub。**发布新版本时需要把 zip 上传到 GitHub Releases**。
 - `GET /play`：游戏前台。没有密钥 Cookie 时只能加入/观战（`mode: relay`）；输入密钥（`POST /api/cloud/unlock {key}`）后下发 HttpOnly Cookie，`mode: host`，可创建云端房。
 - `POST /api/cloud/unlock`：密钥校验，错误返回 401；同一 IP 每分钟最多 12 次失败尝试（429）。
 - `GET /api/health`：`{mode, cloudPlay, unlocked, version, rooms, publicUrl}`。
@@ -126,7 +126,7 @@ bash /opt/shanghai-fuchen/start-relay.sh
 
 ## 六、验证清单
 
-- [ ] `GET /api/health` → `mode: "relay"`, `cloudPlay: true`, `version: "4.2.1"`；内部 28335 初始未监听。
+- [ ] `GET /api/health` → `mode: "relay"`, `cloudPlay: true`, `version: "4.2.2"`；内部 28335 初始未监听。
 - [ ] 门户三按钮、`?` 指引、下载页两版本链接正确；`/api/downloads` 返回 GitHub 资产。
 - [ ] 错误密钥 401、正确密钥 200 并下发 `sfc_cloud` HttpOnly Cookie；`/play` 出现开房入口（`data-relay="0"`）。
 - [ ] 云端游玩开房 → 房间出现在 `/api/rooms`；普通玩家 `/play` 查询 → 加入 / 观战；双方进入牌局。

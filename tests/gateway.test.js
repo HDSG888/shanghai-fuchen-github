@@ -7,6 +7,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
+const http = require('node:http');
+const zlib = require('node:zlib');
 
 process.env.HOST = '127.0.0.1';
 process.env.CLOUD_GAME_PORT = '39771'; // nothing listens here in this test
@@ -41,6 +43,17 @@ async function post(pathname, body) {
     body: JSON.stringify(body)
   });
   return { status: res.status, body: await res.json(), headers: res.headers };
+}
+
+function rawGet(pathname, headers) {
+  return new Promise((resolve, reject) => {
+    const req = http.get(base + pathname, { headers: headers || {} }, (res) => {
+      const chunks = [];
+      res.on('data', (chunk) => chunks.push(chunk));
+      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks) }));
+    });
+    req.on('error', reject);
+  });
 }
 
 test('云端中转房最多同时 50 间；结束一间后可以再上线一间', async () => {
@@ -115,4 +128,29 @@ test('更换密钥后旧 Cookie 立即失效', async () => {
   const fresh = await post('/api/cloud/unlock', { key: 'NEWKEY-2026' });
   assert.equal(fresh.status, 200);
   fs.writeFileSync(process.env.CLOUD_KEY_FILE, 'TestKey-Only-9', 'utf8');
+});
+
+test('云端入口静态资源 gzip/brotli 压缩与 ETag 304，keep-alive 已延长', async () => {
+  const identity = await rawGet('/app.js', { 'accept-encoding': 'identity' });
+  assert.equal(identity.status, 200);
+  assert.equal(identity.headers['content-encoding'], undefined);
+  assert.equal(identity.headers['cache-control'], 'no-cache');
+  assert.ok(identity.headers.etag);
+
+  const gz = await rawGet('/app.js', { 'accept-encoding': 'gzip' });
+  assert.equal(gz.status, 200);
+  assert.equal(gz.headers['content-encoding'], 'gzip');
+  assert.equal(zlib.gunzipSync(gz.body).toString('utf8'), identity.body.toString('utf8'));
+
+  const br = await rawGet('/app.js', { 'accept-encoding': 'br' });
+  assert.equal(br.status, 200);
+  assert.equal(br.headers['content-encoding'], 'br');
+  assert.equal(zlib.brotliDecompressSync(br.body).toString('utf8'), identity.body.toString('utf8'));
+
+  const notModified = await rawGet('/app.js', { 'accept-encoding': 'gzip', 'if-none-match': gz.headers.etag });
+  assert.equal(notModified.status, 304);
+  assert.equal(notModified.body.length, 0);
+
+  assert.equal(app.server.keepAliveTimeout, 65000);
+  assert.equal(app.server.headersTimeout, 70000);
 });
