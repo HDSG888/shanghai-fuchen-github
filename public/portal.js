@@ -72,7 +72,46 @@
   }
 
   /* ---------------- 云端游玩：密钥 ---------------- */
+  let cloudKeyRequired = true;
+
+  function applyCloudMode(required) {
+    cloudKeyRequired = Boolean(required);
+    const kicker = $('#cloudKicker');
+    if (kicker) kicker.textContent = cloudKeyRequired ? 'CLOUD PLAY · KEY REQUIRED' : 'CLOUD PLAY · OPEN';
+    const desc = $('#cloudDesc');
+    if (desc) desc.textContent = cloudKeyRequired ? '输入密钥，在云端直接开房，无需下载' : '当前免密钥，在云端直接开房，无需下载';
+    const badge = $('#cloudKeyBadge');
+    if (badge) {
+      badge.hidden = !cloudKeyRequired;
+      badge.style.display = cloudKeyRequired ? '' : 'none';
+    }
+    const aside = $('#portalAside');
+    if (aside) {
+      aside.textContent = cloudKeyRequired
+        ? '加入房间不需要下载任何东西；想当房主？可以下载游戏在本机开房，或者用密钥在云端直接开房。'
+        : '加入房间不需要下载任何东西；想当房主？可以下载游戏在本机开房，或者直接在云端开房。';
+    }
+    const goCloud = $('#btnGoCloud');
+    if (goCloud) goCloud.textContent = cloudKeyRequired ? '云端游玩（需密钥）' : '云端游玩（免密钥）';
+  }
+
+  async function loadCloudMode() {
+    try {
+      const res = await fetch('/api/health', { cache: 'no-store' });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data && typeof data.cloudKeyRequired === 'boolean') applyCloudMode(data.cloudKeyRequired);
+    } catch (err) {
+      /* 读取失败时保持默认的密钥模式。 */
+    }
+  }
+
   async function openCloudKey() {
+    if (!cloudKeyRequired) {
+      closeModal('#missingModal');
+      window.location.href = '/play';
+      return;
+    }
     try {
       const res = await fetch('/api/cloud/status', { cache: 'no-store' });
       if (res.ok) {
@@ -158,6 +197,7 @@
         }
       });
     }
+    loadCloudMode();
   }
 
   if (document.readyState === 'loading') {

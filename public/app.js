@@ -1949,7 +1949,7 @@
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
       if (!data || !Array.isArray(data.rooms)) throw new Error('bad payload');
-      const rooms = data.rooms.slice(0, 60);
+      const rooms = data.rooms.slice(0, 80);
       const sig = JSON.stringify(rooms);
       ui.roomListError = '';
       ui.roomListLoaded = true;

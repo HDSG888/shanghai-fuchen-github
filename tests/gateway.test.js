@@ -113,6 +113,9 @@ test('云端密钥：区分大小写，验证后下发 HttpOnly Cookie', async (
   const health = await (await fetch(base + '/api/health', { headers: { cookie } })).json();
   assert.equal(health.mode, 'host');
   assert.equal(health.unlocked, true);
+  assert.equal(health.cloudKeyRequired, true);
+  assert.equal(health.maxCloudRooms, 20);
+  assert.equal(health.maxRelayRooms, 50);
   const denied = await post('/api/create', { name: '没有密钥' });
   assert.equal(denied.status, 403);
   assert.equal(denied.body.code, 'CLOUD_KEY_REQUIRED');

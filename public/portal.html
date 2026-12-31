@@ -35,7 +35,7 @@
         <span>2–6 人</span>
         <span>手机 / 电脑浏览器</span>
       </div>
-      <p class="p-aside">加入房间不需要下载任何东西；想当房主？可以下载游戏在本机开房，或者用密钥在云端直接开房。</p>
+      <p id="portalAside" class="p-aside">加入房间不需要下载任何东西；想当房主？可以下载游戏在本机开房，或者直接在云端开房。</p>
     </section>
 
     <section class="p-actions" aria-label="主操作">
@@ -53,10 +53,10 @@
         <span class="p-btn-desc">局域网版 / 云端版 · 从 GitHub 获取</span>
       </button>
       <button id="btnCloud" class="p-btn p-cloud" type="button">
-        <span class="p-btn-kicker">CLOUD PLAY · KEY REQUIRED</span>
+        <span id="cloudKicker" class="p-btn-kicker">CLOUD PLAY</span>
         <span class="p-btn-title">云端游玩</span>
-        <span class="p-btn-desc">输入密钥，在云端直接开房，无需下载</span>
-        <span class="p-key-badge">需密钥</span>
+        <span id="cloudDesc" class="p-btn-desc">在云端直接开房，无需下载</span>
+        <span id="cloudKeyBadge" class="p-key-badge" hidden>需密钥</span>
       </button>
       <p class="p-hint">没有本地游戏也能点「开始游戏」去加入或观战别人的牌桌。</p>
     </section>
@@ -90,7 +90,7 @@
       <div class="p-modal-actions p-modal-actions-col">
         <button id="btnGoJoin" class="p-btn-inline p-btn-inline-primary" type="button">进入在线房间（加入 / 观战）</button>
         <button id="btnOpenLocal" class="p-btn-inline" type="button">直接打开本地游戏</button>
-        <button id="btnGoCloud" class="p-btn-inline" type="button">云端游玩（需密钥）</button>
+        <button id="btnGoCloud" class="p-btn-inline" type="button">云端游玩</button>
         <button id="btnGoDownload" class="p-btn-inline" type="button">下载游戏</button>
       </div>
     </div>

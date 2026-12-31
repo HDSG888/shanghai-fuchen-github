@@ -6,7 +6,7 @@
  * 这个进程是云端统一入口，负责：
  *  1. 门户页 / 下载页 / 游戏前台页面（/play）的静态资源；
  *  2. 密钥解锁（云端游玩）与 HttpOnly Cookie；
- *  3. 在需要时启动内部“云端游戏进程”（server.js，127.0.0.1:CLOUD_GAME_PORT，最多 10 间房），
+ *  3. 在需要时启动内部“云端游戏进程”（server.js，127.0.0.1:CLOUD_GAME_PORT，最多 20 间房），
  *     并把云端房的 /api/create、/api/join、/api/resume、/api/action、/api/stream 代理给它；
  *  4. 房主电脑上线的中转房（cloud-key 之外、无需密钥）：目录登记（最多 50 间活跃房）与长轮询转发；
  *  5. 合并两类房间的在线房间列表；
@@ -31,8 +31,10 @@ const PUBLIC_DIR = path.join(__dirname, 'public');
 
 // 内部云端游戏进程（server.js）
 const CLOUD_GAME_PORT = Number(process.env.CLOUD_GAME_PORT) || 28335;
-const MAX_CLOUD_ROOMS = Number(process.env.MAX_CLOUD_ROOMS) || 10;
+const MAX_CLOUD_ROOMS = Number(process.env.MAX_CLOUD_ROOMS) || 20;
 const MAX_RELAY_ROOMS = Number(process.env.MAX_RELAY_ROOMS) || 50;
+// 临时开关：设为 0 时云端开房免密钥；密钥文件、解锁接口与 Cookie 校验逻辑仍保留。
+const CLOUD_KEY_REQUIRED = !/^(0|false|off|no)$/i.test(String(process.env.CLOUD_KEY_REQUIRED ?? '1').trim());
 const CLOUD_IDLE_MS = (Number(process.env.CLOUD_IDLE_MINUTES) || 10) * 60 * 1000;
 const CLOUD_IDLE_CHECK_MS = Number(process.env.CLOUD_IDLE_CHECK_MS) || 30000;
 
@@ -342,6 +344,7 @@ function parseCookies(req) {
 }
 
 function isCloudUnlocked(req) {
+  if (!CLOUD_KEY_REQUIRED) return true;
   const expected = cloudCookieValue();
   if (!expected) return false;
   const got = parseCookies(req)[COOKIE_NAME] || '';
@@ -1041,6 +1044,9 @@ async function route(req, res) {
       mode: unlocked ? 'host' : 'relay',
       cloudPlay: true,
       unlocked,
+      cloudKeyRequired: CLOUD_KEY_REQUIRED,
+      maxCloudRooms: MAX_CLOUD_ROOMS,
+      maxRelayRooms: MAX_RELAY_ROOMS,
       version: VERSION,
       rooms: publicHostList().length,
       publicUrl: PUBLIC_URL || null,
@@ -1063,7 +1069,7 @@ async function route(req, res) {
     return;
   }
   if (pathname === '/api/cloud/status' && req.method === 'GET') {
-    json(res, 200, { ok: true, unlocked: isCloudUnlocked(req) });
+    json(res, 200, { ok: true, unlocked: isCloudUnlocked(req), cloudKeyRequired: CLOUD_KEY_REQUIRED });
     return;
   }
   if (pathname === '/api/cloud/lock' && req.method === 'POST') {
@@ -1237,10 +1243,17 @@ if (require.main === module) {
     if (PUBLIC_URL) console.log(`  公网访问   ${PUBLIC_URL}`);
     console.log(`  云端房上限 ${MAX_CLOUD_ROOMS} 间（内部进程 127.0.0.1:${CLOUD_GAME_PORT}，按需启动）`);
     console.log(`  中转房上限 ${MAX_RELAY_ROOMS} 间（房主本机引擎）`);
+    console.log(`  云端开房   ${CLOUD_KEY_REQUIRED ? '需要密钥' : '当前免密钥（密钥系统仍保留）'}`);
     console.log(`  日志目录   ${LOG_DIR}`);
     console.log(`${line}`);
     console.log('  按 Ctrl+C 停止服务。\n');
-    log('info', 'gateway.start', { port: PORT, version: VERSION, maxCloudRooms: MAX_CLOUD_ROOMS, maxRelayRooms: MAX_RELAY_ROOMS });
+  log('info', 'gateway.start', {
+    port: PORT,
+    version: VERSION,
+    maxCloudRooms: MAX_CLOUD_ROOMS,
+    maxRelayRooms: MAX_RELAY_ROOMS,
+    cloudKeyRequired: CLOUD_KEY_REQUIRED
+  });
   });
 }
 

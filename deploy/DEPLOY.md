@@ -1,6 +1,6 @@
-# 商海浮沉 · 联机大富翁 v4.2.3 — 云端入口部署指南
+# 商海浮沉 · 联机大富翁 v4.2.4 — 云端入口部署指南
 
-## 架构（v4.2.3）
+## 架构（v4.2.4）
 
 ```
 房主电脑（下载云端版）：
@@ -10,16 +10,16 @@
    房主浏览器                          新加坡云服务器（cloud-relay.js :28334）
                                        ├─ 门户 / 下载页 / 游戏前台（/play）
                                        ├─ 密钥解锁（云端游玩，HttpOnly Cookie）
-                                       ├─ 在线房间聚合：中转房（≤50）+ 云端房（≤10）
+                                       ├─ 在线房间聚合：中转房（≤50）+ 云端房（≤20）
                                        ├─ 结构化日志 logs/gateway-YYYY-MM-DD.log（14 天）
-                                       └─ 内部云端游戏进程（server.js 127.0.0.1:28335，最多 10 间）
+                                       └─ 内部云端游戏进程（server.js 127.0.0.1:28335，最多 20 间）
                                               ↑ 仅在需要时启动；无活跃云端房 10 分钟后自动停止
 
 远端玩家浏览器 ── HTTP/SSE ──▶ 云端入口 :28334
 ```
 
 - 房主下载「云端版」在本机开房：引擎在本机，通过中转上线；最多 **50 间**活跃中转房。
-- 用密钥「云端游玩」：引擎在新加坡服务器的内部进程里运行；同时最多 **10 间**云端房。
+- 通过「云端游玩」（默认需要密钥，`CLOUD_KEY_REQUIRED=0` 时临时免密钥）：引擎在新加坡服务器的内部进程里运行；同时最多 **20 间**云端房。
 - 两类房屋在界面上一律叫「云端房」，不区分来源；`GET /api/rooms` 合并返回。
 - 门户与下载页是轻量静态文件；`/play` 才加载完整的游戏前端资源。
 
@@ -75,8 +75,9 @@ bash /opt/shanghai-fuchen/start-relay.sh
 | `HOST` | 0.0.0.0 | 网关监听地址 |
 | `PUBLIC_URL` | 空 | 邀请链接对外前缀 |
 | `CLOUD_GAME_PORT` | 28335 | 内部云端游戏进程端口（仅 127.0.0.1） |
-| `MAX_CLOUD_ROOMS` | 10 | 云端游玩房上限 |
+| `MAX_CLOUD_ROOMS` | 20 | 云端游玩房上限 |
 | `MAX_RELAY_ROOMS` | 50 | 房主本机中转房上限（活跃，phase≠ended） |
+| `CLOUD_KEY_REQUIRED` | 1 | 设为 0 时临时免密钥开云端房；密钥接口、Cookie 与密钥文件仍保留 |
 | `CLOUD_IDLE_MINUTES` | 10 | 无活跃云端房多久后停止内部引擎 |
 | `CLOUD_IDLE_CHECK_MS` | 30000 | 空闲检查间隔（调试用） |
 | `CLOUD_KEY_FILE` | `./cloud-key.txt` | 云端游玩密钥文件（chmod 600） |
@@ -95,8 +96,8 @@ bash /opt/shanghai-fuchen/start-relay.sh
 ## 三、门户与功能
 
 - `GET /`：门户（开始游戏 / 下载游戏 / 云端游玩 + `?` 指引）；`/?room=CODE` 会 302 到 `/play?room=CODE`。
-- `GET /download`：下载页；局域网版 v3.9.9（纯局域网）、云端版 v4.2.3；链接从 GitHub Releases 拉取（网关 `/api/downloads`，缓存 10 分钟），下载流量走 GitHub。**发布新版本时需要把 zip 上传到 GitHub Releases**。
-- `GET /play`：游戏前台。没有密钥 Cookie 时只能加入/观战（`mode: relay`）；输入密钥（`POST /api/cloud/unlock {key}`）后下发 HttpOnly Cookie，`mode: host`，可创建云端房。
+- `GET /download`：下载页；局域网版 v3.9.9（纯局域网）、云端版 v4.2.4；链接从 GitHub Releases 拉取（网关 `/api/downloads`，缓存 10 分钟），下载流量走 GitHub。**发布新版本时需要把 zip 上传到 GitHub Releases**。
+- `GET /play`：游戏前台。默认没有密钥 Cookie 时只能加入/观战（`mode: relay`）；输入密钥（`POST /api/cloud/unlock {key}`）后下发 HttpOnly Cookie，`mode: host`，可创建云端房。`CLOUD_KEY_REQUIRED=0` 时无需 Cookie 直接为 `mode: host`，且免密钥创建云端房。
 - `POST /api/cloud/unlock`：密钥校验，错误返回 401；同一 IP 每分钟最多 12 次失败尝试（429）。
 - `GET /api/health`：`{mode, cloudPlay, unlocked, version, rooms, publicUrl}`。
 - `GET /api/rooms`：合并中转房 + 云端房。
@@ -127,11 +128,11 @@ bash /opt/shanghai-fuchen/start-relay.sh
 
 ## 六、验证清单
 
-- [ ] `GET /api/health` → `mode: "relay"`, `cloudPlay: true`, `version: "4.2.3"`；内部 28335 初始未监听。
+- [ ] `GET /api/health` → 默认密钥模式为 `mode: "relay"`，`CLOUD_KEY_REQUIRED=0` 时为 `mode: "host"`；`cloudPlay: true`、`version: "4.2.4"`、`maxCloudRooms: 20`；内部 28335 初始未监听。
 - [ ] 门户三按钮、`?` 指引、下载页两版本链接正确；`/api/downloads` 返回 GitHub 资产。
 - [ ] 错误密钥 401、正确密钥 200 并下发 `sfc_cloud` HttpOnly Cookie；`/play` 出现开房入口（`data-relay="0"`）。
 - [ ] 云端游玩开房 → 房间出现在 `/api/rooms`；普通玩家 `/play` 查询 → 加入 / 观战；双方进入牌局。
-- [ ] 连续创建 10 间后第 11 间返回 503 `ROOMS_FULL`（云端房上限）。
+- [ ] 连续创建 20 间后第 21 间返回 503 `ROOMS_FULL`（云端房上限）。
 - [ ] 50 间中转房后第 51 间注册返回 503 `ROOMS_FULL`（`tests/gateway.test.js` 已覆盖）。
 - [ ] 删除/修改 `cloud-key.txt` 后旧 Cookie 失效（`/api/cloud/status` 为 false）。
 - [ ] 日志有 `cloud.create.ok` / `cloud.join` / `cloudgame.spawn`；`grep token= logs/gateway-*.log` 为空。
@@ -142,5 +143,5 @@ bash /opt/shanghai-fuchen/start-relay.sh
 
 - 云端房与房主本机中转房的牌局都只保存在内存中；服务器/房主服务重启会丢失对应进行中的牌局。
 - 公网 HTTP 下 Chrome 会拦截门户对 `127.0.0.1` 的探测（非安全上下文 → loopback）；要完全自动检测需 HTTPS（域名 + 反代或隧道）。当前弹窗已提供「直接打开本地游戏」。
-- 密钥是唯一云端开房凭证：不要写进前端/公开仓库；修改 `cloud-key.txt` 即时生效；HTTP 明文传输，正式公开建议上 HTTPS。
+- 默认密钥是云端开房凭证：不要写进前端/公开仓库；修改 `cloud-key.txt` 即时生效；`CLOUD_KEY_REQUIRED=0` 仅用于临时免密钥开放，恢复设为 `1` 并重启。HTTP 明文传输，正式公开建议上 HTTPS。
 - 官网/下载链接从 GitHub Releases 拉取；发布新版本时要同步上传 `shanghai-fuchen-vX.Y.Z.zip`。
