@@ -1,0 +1,20 @@
+services:
+  shanghai-fuchen:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    container_name: shanghai-fuchen
+    restart: unless-stopped
+    environment:
+      PORT: 8787
+      HOST: 0.0.0.0
+      # 可选：对外访问地址，用于生成邀请链接；留空则自动使用浏览器当前地址。
+      PUBLIC_URL: ${PUBLIC_URL:-}
+    ports:
+      # 直接对外：BIND_ADDR=0.0.0.0；前面有 Nginx 反代：BIND_ADDR=127.0.0.1
+      - "${BIND_ADDR:-0.0.0.0}:${OUTER_PORT:-8787}:8787"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8787/api/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3

@@ -1,0 +1,25 @@
+[Unit]
+Description=Shanghai Fuchen - Cloud Relay (room directory + message relay)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=__SERVICE_USER__
+Group=__SERVICE_USER__
+WorkingDirectory=__APP_DIR__
+Environment=NODE_ENV=production
+Environment=HOST=0.0.0.0
+Environment=PORT=8787
+# 可选：PUBLIC_URL=https://game.example.com / PORT=... / HOST=...
+EnvironmentFile=-/etc/shanghai-fuchen.env
+ExecStart=__NODE_BIN__ __APP_DIR__/cloud-relay.js
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

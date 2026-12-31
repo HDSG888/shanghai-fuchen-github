@@ -431,6 +431,49 @@
     '抵押中': 'Mortgaged',
     '确认切换': 'Confirm switch',
     '切换语言': 'Switch language',
+    '在线联机 · 2–6 人': 'Online multiplayer · 2–6 players',
+    '在线牌桌 · 即开即玩': 'Online table · ready to play',
+    '同一 Wi-Fi 或互联网打开本页即可联机。无需注册，刷新页面会自动回到牌桌。': 'Open this page on the same Wi-Fi or anywhere on the internet to play. No registration needed; refreshing returns you to the table.',
+    '无需账号': 'No account needed',
+    '在线房间': 'Online rooms',
+    '正在寻找牌桌…': 'Looking for tables…',
+    '暂时没有公开房间，创建一个开桌吧。': 'No public rooms yet. Create one and open a table.',
+    '刷新': 'Refresh',
+    '房间列表加载失败，请稍后重试。': 'Failed to load the room list. Please try again later.',
+    '等待中': 'Waiting',
+    '进行中': 'In progress',
+    '加入': 'Join',
+    '观战': 'Watch',
+    '把房间号或邀请链接发给朋友。同一 Wi-Fi 或任何能访问本服务器的人都可以加入。最多 6 人；小 / 中棋盘最多 5 人。所有人准备后由房主开局。': 'Send the room code or invite link to friends: anyone on the same Wi-Fi or able to reach this server can join. Up to 6 players; small / medium boards support 5. The host starts once everyone is ready.',
+    '用手机扫码，或把邀请链接发给朋友。': 'Scan the QR code with a phone, or send the invite link to friends.',
+    '房间可见性': 'Room visibility',
+    '公开': 'Public',
+    '仅凭房间号': 'Code only',
+    '公开后出现在在线房间一览中；仅凭房间号则只能通过链接或房间号加入': 'Public: shown in the online room list. Code only: join via invite link or room code.',
+    '房间已设为公开。': 'Room is now public.',
+    '房间已设为仅凭房间号加入。': 'Room is now joinable by code only.',
+    '商海浮沉 · 联机大富翁': 'Shanghai Fuchen · Online Monopoly',
+    '房间访问': 'Room access',
+    '公开：直接加入 · 密码：凭密码加入': 'Public: join directly · Password: join with the password',
+    '房间密码': 'Room password',
+    '1–32 位，加入者需输入相同密码': '1–32 characters; joiners must enter the same password',
+    '需要密码': 'Password required',
+    '需密码': 'Locked',
+    '云端只提供房间列表与数据中转。想开房？请在自己的电脑上运行《商海浮沉》并上线到云端，再回到这里加入房间。': 'The cloud only provides the room list and message relay. To host a game, run Shanghai Fuchen on your own computer and publish it to the cloud, then come back here to join.',
+    '云端只提供房间目录与数据中转，请在房主电脑上运行游戏开房并上线。': 'The cloud only provides the room directory and message relay. Run the game on the host computer to create and publish a room.',
+    '查询在线房间': 'Find online rooms',
+    '收起在线房间': 'Hide online rooms',
+    '收起房间列表': 'Hide room list',
+    '正在查询在线房间…': 'Searching for online rooms…',
+    '暂时没有公开房间，在房主电脑上开一桌并上线到云端吧。': 'No public rooms yet. Open a table on your own computer and publish it to the cloud.',
+    '该房间需要密码': 'This room requires a password',
+    '输入房间密码': 'Enter room password',
+    '密码不正确，请重试。': 'Incorrect password. Please try again.',
+    '请输入房间密码。': 'Please enter the room password.',
+    '未输入密钥时只能加入 / 观战。要创建云端房：返回门户点「云端游玩」并输入密钥；或下载云端版，在房主电脑上开房并上线。': 'Without a key you can only join or watch. To create a cloud room, return to the portal, choose Cloud Play and enter the key; or download the Cloud Edition and host the game on your own computer.',
+    '离开房间': 'Leave room',
+    '离开房间？大厅中的位置将被释放。': 'Leave the room? Your seat in the lobby will be released.',
+    '离开房间？你将退出观战。': 'Leave the room? You will stop spectating.',
   };
 
   const RU = {
@@ -857,7 +900,50 @@
     '建筑等级': 'Уровни построек',
     '抵押中': 'В залоге',
     '确认切换': 'Подтвердить',
-    '切换语言': 'Сменить язык'
+    '切换语言': 'Сменить язык',
+    '在线联机 · 2–6 人': 'Онлайн-игра · 2–6 игроков',
+    '在线牌桌 · 即开即玩': 'Онлайн-стол · сразу к игре',
+    '同一 Wi-Fi 或互联网打开本页即可联机。无需注册，刷新页面会自动回到牌桌。': 'Откройте эту страницу в той же Wi-Fi или в интернете, чтобы играть. Регистрация не нужна; обновление вернёт вас за стол.',
+    '无需账号': 'Без аккаунта',
+    '在线房间': 'Онлайн-комнаты',
+    '正在寻找牌桌…': 'Ищем столы…',
+    '暂时没有公开房间，创建一个开桌吧。': 'Публичных комнат пока нет. Создайте свою и откройте стол.',
+    '刷新': 'Обновить',
+    '房间列表加载失败，请稍后重试。': 'Не удалось загрузить список комнат. Попробуйте позже.',
+    '等待中': 'Ожидание',
+    '进行中': 'Идёт игра',
+    '加入': 'Войти',
+    '观战': 'Смотреть',
+    '把房间号或邀请链接发给朋友。同一 Wi-Fi 或任何能访问本服务器的人都可以加入。最多 6 人；小 / 中棋盘最多 5 人。所有人准备后由房主开局。': 'Отправьте код или ссылку друзьям: присоединиться может любой в той же Wi-Fi или с доступом к этому серверу. До 6 игроков; на малой / средней доске — до 5. Хозяин начинает игру, когда все готовы.',
+    '用手机扫码，或把邀请链接发给朋友。': 'Отсканируйте QR-код телефоном или отправьте друзьям ссылку.',
+    '房间可见性': 'Видимость комнаты',
+    '公开': 'Публичная',
+    '仅凭房间号': 'Только по коду',
+    '公开后出现在在线房间一览中；仅凭房间号则只能通过链接或房间号加入': 'Публичная: отображается в списке онлайн-комнат. Только по коду: вход по ссылке или коду комнаты.',
+    '房间已设为公开。': 'Комната теперь публичная.',
+    '房间已设为仅凭房间号加入。': 'Комната доступна только по коду.',
+    '商海浮沉 · 联机大富翁': 'Шанхай Фучэнь · Онлайн-монополия',
+    '房间访问': 'Доступ к комнате',
+    '公开：直接加入 · 密码：凭密码加入': 'Публичная: вход сразу · Пароль: вход по паролю',
+    '房间密码': 'Пароль комнаты',
+    '1–32 位，加入者需输入相同密码': '1–32 символа; входящие вводят тот же пароль',
+    '需要密码': 'Нужен пароль',
+    '需密码': 'С паролем',
+    '云端只提供房间列表与数据中转。想开房？请在自己的电脑上运行《商海浮沉》并上线到云端，再回到这里加入房间。': 'Облако предоставляет только список комнат и передачу данных. Чтобы открыть стол, запустите «Шанхай Фучэнь» на своём компьютере и опубликуйте комнату в облаке, затем вернитесь сюда, чтобы войти.',
+    '云端只提供房间目录与数据中转，请在房主电脑上运行游戏开房并上线。': 'Облако предоставляет только каталог комнат и передачу данных. Запустите игру на компьютере хозяина, чтобы открыть и опубликовать комнату.',
+    '查询在线房间': 'Найти онлайн-комнаты',
+    '收起在线房间': 'Скрыть онлайн-комнаты',
+    '收起房间列表': 'Скрыть список комнат',
+    '正在查询在线房间…': 'Ищем онлайн-комнаты…',
+    '暂时没有公开房间，在房主电脑上开一桌并上线到云端吧。': 'Публичных комнат пока нет. Откройте стол на своём компьютере и опубликуйте его в облаке.',
+    '该房间需要密码': 'Для этой комнаты нужен пароль',
+    '输入房间密码': 'Введите пароль комнаты',
+    '密码不正确，请重试。': 'Неверный пароль. Попробуйте ещё раз.',
+    '请输入房间密码。': 'Введите пароль комнаты.',
+    '未输入密钥时只能加入 / 观战。要创建云端房：返回门户点「云端游玩」并输入密钥；或下载云端版，在房主电脑上开房并上线。': 'Без ключа можно только войти или наблюдать. Чтобы создать облачную комнату, вернитесь на портал, выберите «Облачная игра» и введите ключ; или скачайте облачную версию и откройте комнату на своём компьютере.',
+    '离开房间': 'Выйти из комнаты',
+    '离开房间？大厅中的位置将被释放。': 'Выйти из комнаты? Место в лобби будет освобождено.',
+    '离开房间？你将退出观战。': 'Выйти из комнаты? Наблюдение будет прекращено.'
   };
 
   const CARD_EN = {
@@ -1627,6 +1713,12 @@
     if (m) return lang === 'en' ? `Round ${m[1]}` : `Раунд ${m[1]}`;
     m = text.match(/^第\s*(\d+)\s*\/\s*(\d+)\s*轮$/);
     if (m) return lang === 'en' ? `Round ${m[1]} / ${m[2]}` : `Раунд ${m[1]} / ${m[2]}`;
+    m = text.match(/^(\d+)\s*格$/);
+    if (m) return lang === 'en' ? `${m[1]} tiles` : `${m[1]} клеток`;
+    m = text.match(/^(\d+)\s*\/\s*(\d+)\s*人$/);
+    if (m) return lang === 'en' ? `${m[1]} / ${m[2]} players` : `${m[1]} / ${m[2]} игроков`;
+    m = text.match(/^在线\s*(\d+)$/);
+    if (m) return lang === 'en' ? `Online ${m[1]}` : `Онлайн: ${m[1]}`;
     m = text.match(/^房间\s*([A-Z0-9]+)$/);
     if (m) return lang === 'en' ? `Room ${m[1]}` : `Комната ${m[1]}`;
     m = text.match(/^轮到\s*(.+)$/);
@@ -1913,10 +2005,5 @@
     observer.observe(document.body, { childList: true, subtree: true, characterData: true });
   });
 })();
-
-
-
-
-
 
 

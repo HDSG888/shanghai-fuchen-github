@@ -1,11 +1,7 @@
 node_modules/
-runtime/
-*.zip
+logs/
+cloud-key.txt
 shots/
-tmp_*.js
-安装教程-零基础.txt
-.env
-.env.*
 *.log
 .DS_Store
 Thumbs.db

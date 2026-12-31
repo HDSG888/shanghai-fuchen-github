@@ -1,0 +1,7 @@
+runtime
+screenshots
+tests
+deploy
+.git
+*.zip
+*.url

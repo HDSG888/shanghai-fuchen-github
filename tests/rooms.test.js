@@ -1,0 +1,176 @@
+'use strict';
+
+// Integration tests for the online room list (cloud lobby).
+// The server module only listens when run as main, so we start it on an
+// ephemeral port here. SSE connections are real HTTP streams.
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+process.env.HOST = '127.0.0.1';
+const app = require('../server.js');
+
+let base = '';
+const streams = [];
+
+test.before(async () => {
+  await new Promise((resolve) => app.server.listen(0, '127.0.0.1', resolve));
+  base = `http://127.0.0.1:${app.server.address().port}`;
+});
+
+test.after(async () => {
+  streams.forEach((controller) => {
+    try { controller.abort(); } catch (err) { void err; }
+  });
+  app.rooms.clear();
+  await new Promise((resolve) => app.server.close(resolve));
+});
+
+async function post(path, body) {
+  const res = await fetch(base + path, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body)
+  });
+  return { status: res.status, body: await res.json() };
+}
+
+async function getRooms() {
+  const res = await fetch(base + '/api/rooms', { cache: 'no-store' });
+  assert.equal(res.status, 200);
+  return res.json();
+}
+
+async function openStream(code, token) {
+  const controller = new AbortController();
+  streams.push(controller);
+  const res = await fetch(`${base}/api/stream?code=${code}&token=${token}`, { signal: controller.signal });
+  assert.equal(res.status, 200);
+  return res;
+}
+
+test('健康检查与在线房间接口可用，版本号随包发布', async () => {
+  const health = await (await fetch(base + '/api/health')).json();
+  assert.equal(health.ok, true);
+  assert.equal(typeof health.version, 'string');
+  assert.ok(health.version.length > 0);
+  const data = await getRooms();
+  assert.equal(data.ok, true);
+  assert.ok(Array.isArray(data.rooms));
+  assert.equal(data.rooms.length, 0);
+  assert.equal(data.total, 0);
+});
+
+test('入口页包含在线房间区域与房间列表脚本', async () => {
+  const html = await (await fetch(base + '/')).text();
+  assert.match(html, /id="roomsDrawer"/);
+  assert.match(html, /id="roomList"/);
+  assert.match(html, /id="btnQueryRooms"/);
+  assert.match(html, /data-act="toggleRooms"/);
+  assert.match(html, /data-act="refreshRooms"/);
+  const js = await (await fetch(base + '/app.js')).text();
+  assert.match(js, /\/api\/rooms/);
+  assert.match(js, /roomEnter/);
+});
+
+test('创建房间后出现在在线房间一览中，且不泄漏凭证', async () => {
+  const created = await post('/api/create', { name: '测试房主', device: 'desktop' });
+  assert.equal(created.status, 200);
+  const { code, token } = created.body;
+  assert.equal(created.body.state.isPublic, true);
+  const data = await getRooms();
+  const room = data.rooms.find((item) => item.code === code);
+  assert.ok(room, '新房间应出现在列表中');
+  assert.equal(room.phase, 'lobby');
+  assert.equal(room.players, 1);
+  assert.equal(room.maxPlayers, 6);
+  assert.equal(room.joinable, true);
+  assert.equal(room.spectatable, true);
+  assert.equal(room.hostName, '测试房主');
+  assert.equal(room.boardName, '大棋盘');
+  assert.equal(room.tiles, 58);
+  assert.equal(JSON.stringify(data).includes(token), false, '房间列表不得泄漏玩家 token');
+});
+
+test('切换棋盘后列表中的最大人数与格数同步变化', async () => {
+  const created = await post('/api/create', { name: '小桌测试' });
+  const { code, token } = created.body;
+  const settings = { ...created.body.state.settings, boardSize: 'small', bankReserve: 175000 };
+  const changed = await post('/api/action', { code, token, action: 'lobby.settings', payload: { settings } });
+  assert.equal(changed.status, 200);
+  const data = await getRooms();
+  const room = data.rooms.find((item) => item.code === code);
+  assert.equal(room.boardSize, 'small');
+  assert.equal(room.maxPlayers, 5);
+  assert.equal(room.tiles, 40);
+  assert.equal(room.boardName, '小棋盘');
+});
+
+test('开局后房间显示为进行中，新访客加入会变成观战', async () => {
+  const created = await post('/api/create', { name: '联机房主', device: 'desktop' });
+  assert.equal(created.status, 200);
+  const { code, token: hostToken } = created.body;
+  await openStream(code, hostToken);
+
+  const joined = await post('/api/join', { code, name: '联机玩家', device: 'desktop' });
+  assert.equal(joined.status, 200);
+  const playerToken = joined.body.token;
+  await openStream(code, playerToken);
+
+  const hostReady = await post('/api/action', { code, token: hostToken, action: 'lobby.ready', payload: { ready: true } });
+  assert.equal(hostReady.status, 200);
+  const playerReady = await post('/api/action', { code, token: playerToken, action: 'lobby.ready', payload: { ready: true } });
+  assert.equal(playerReady.status, 200);
+  const started = await post('/api/action', { code, token: hostToken, action: 'lobby.start', payload: {} });
+  assert.equal(started.status, 200);
+  assert.equal(started.body.state.phase, 'playing');
+
+  const data = await getRooms();
+  const room = data.rooms.find((item) => item.code === code);
+  assert.ok(room);
+  assert.equal(room.phase, 'playing');
+  assert.equal(room.players, 2);
+  assert.equal(room.joinable, false);
+  assert.equal(room.round, 1);
+
+  const late = await post('/api/join', { code, name: '路人', device: 'desktop' });
+  assert.equal(late.status, 200);
+  assert.equal(late.body.role, 'spectator');
+});
+
+test('房主可把房间设为仅凭房间号可见，列表隐藏但房间号仍可加入', async () => {
+  const created = await post('/api/create', { name: '私密房主' });
+  const { code, token } = created.body;
+
+  const hidden = await post('/api/action', { code, token, action: 'lobby.public', payload: { public: false } });
+  assert.equal(hidden.status, 200);
+  assert.equal(hidden.body.state.isPublic, false);
+  let data = await getRooms();
+  assert.equal(data.rooms.some((item) => item.code === code), false, '私密房间不应出现在列表');
+
+  const joined = await post('/api/join', { code, name: '知道房间号的人' });
+  assert.equal(joined.status, 200);
+  assert.equal(joined.body.role, undefined);
+
+  const shown = await post('/api/action', { code, token, action: 'lobby.public', payload: { public: true } });
+  assert.equal(shown.status, 200);
+  assert.equal(shown.body.state.isPublic, true);
+  data = await getRooms();
+  assert.ok(data.rooms.some((item) => item.code === code), '恢复公开后应重新出现在列表');
+});
+
+test('等待中的房间排在已开局房间之前；已结束房间不再展示', async () => {
+  const fresh = await post('/api/create', { name: '新桌房主' });
+  assert.equal(fresh.status, 200);
+  let data = await getRooms();
+  assert.equal(data.rooms[0].code, fresh.body.code, '新开的等待房间应排在最前');
+  assert.equal(data.rooms[0].phase, 'lobby');
+
+  const playing = data.rooms.find((item) => item.phase === 'playing');
+  if (playing) {
+    const room = app.rooms.get(playing.code);
+    room.phase = 'ended';
+    data = await getRooms();
+    assert.equal(data.rooms.some((item) => item.code === playing.code), false, '已结束房间不应出现在列表');
+  }
+});

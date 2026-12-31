@@ -1,12 +1,12 @@
 <!DOCTYPE html>
-<html lang="zh-CN" data-theme="daylight">
+<html lang="zh-CN" data-theme="daylight" data-relay="1">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="dark light">
   <meta name="theme-color" content="#0c2424">
-  <title>商海浮沉 · 局域网大富翁</title>
-  <meta name="description" content="支持 2–6 人局域网联机的大富翁游戏：买地、收租、升级、交易、拍卖，一局见真章。">
+<title>商海浮沉 · 联机大富翁</title>
+<meta name="description" content="支持 2–6 人局域网 / 云端联机的大富翁游戏：买地、收租、升级、交易、拍卖，一局见真章。">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230c2424'/%3E%3Ccircle cx='32' cy='32' r='21' fill='none' stroke='%23d6b46a' stroke-width='3'/%3E%3Ctext x='32' y='42' text-anchor='middle' font-size='28' font-family='serif' fill='%23d6b46a'%3E商%3C/text%3E%3C/svg%3E">
   <script>
     try {
@@ -73,7 +73,7 @@
         </div>
         <div class="nav-meta">
           <span class="live-dot"></span>
-          <span>局域网联机 · 2–6 人</span>
+          <span>在线联机 · 2–6 人</span>
           <button class="theme-launch" type="button" data-act="theme" title="切换界面主题">◐ 主题</button>
           <button class="theme-launch lang-launch" type="button" data-act="language" title="切换语言"><span class="lang-glyph">文</span><span class="lang-label">中文</span></button>
           <button class="theme-launch" type="button" data-act="help" title="查看游戏规则" aria-label="查看游戏规则">?</button>
@@ -94,7 +94,7 @@
             <div><b>2–6</b><span>玩家同局</span></div>
             <div><b>58</b><span>最大格数</span></div>
             <div><b>3</b><span>语言支持</span></div>
-            <div><b>LAN</b><span>无需账号</span></div>
+            <div><b>WEB</b><span>无需账号</span></div>
           </div>
           <div class="hero-strip" aria-label="城市地契卡片">
             <button class="mini-deed brown" type="button" data-act="deedPreview" data-tile="1"><b>大理巷</b><span>¥600</span><small>西南 · 木屋</small></button>
@@ -109,15 +109,35 @@
             <div>
               <p class="overline">BUILD YOUR EMPIRE</p>
               <h2>入局</h2>
-              <p class="entry-live"><i class="live-dot"></i>局域网牌桌 · 即开即玩</p>
+              <p class="entry-live"><i class="live-dot"></i>在线牌桌 · 即开即玩</p>
             </div>
             <span class="entry-stamp">¥</span>
           </div>
-          <label class="field">
+          <label class="field entry-create">
             <span>你的称号</span>
             <input id="createName" type="text" maxlength="12" autocomplete="nickname" placeholder="例如：沈万三">
           </label>
-          <button id="btnCreate" class="btn btn-primary btn-block" type="button">
+          <div class="entry-create entry-access">
+            <div class="entry-access-head">
+              <span class="entry-access-label">房间访问</span>
+              <span class="entry-access-hint">公开：直接加入 · 密码：凭密码加入</span>
+            </div>
+            <div class="seg entry-access-seg" data-slider data-slider-key="entry:access">
+              <span class="capsule-thumb" aria-hidden="true"></span>
+              <button type="button" class="active" data-entry-access="public">公开</button>
+              <button type="button" data-entry-access="password">需要密码</button>
+            </div>
+          </div>
+          <div class="entry-password entry-create" id="entryPassword" aria-hidden="true">
+            <div class="entry-password-inner">
+              <label class="field">
+                <span>房间密码</span>
+                <input id="createPassword" type="password" maxlength="32" autocomplete="new-password" placeholder="1–32 位，加入者需输入相同密码">
+              </label>
+            </div>
+          </div>
+          <p class="entry-note relay-host-note">未输入密钥时只能加入 / 观战。要创建云端房：返回门户点「云端游玩」并输入密钥；或下载云端版，在房主电脑上开房并上线。</p>
+          <button id="btnCreate" class="btn btn-primary btn-block entry-create" type="button">
             <span>创建房间</span>
             <kbd>开局</kbd>
           </button>
@@ -134,10 +154,35 @@
           </div>
           <button id="btnJoin" class="btn btn-ghost btn-block" type="button">加入房间</button>
           <button id="btnSpectate" class="btn btn-ghost btn-block" type="button">观战房间（不占玩家位）</button>
+          <button id="btnQueryRooms" class="btn rooms-query-btn btn-block" type="button" data-act="toggleRooms" aria-expanded="false" aria-controls="roomsDrawer">
+            <span class="rooms-query-icon" aria-hidden="true">⌕</span>
+            <span class="rooms-query-label">查询在线房间</span>
+          </button>
           <p id="landingError" class="form-error" role="alert"></p>
-          <p class="entry-note">同一 Wi-Fi / 局域网内打开本机地址即可联机。无需注册，刷新页面会自动回到牌桌。</p>
+          <p class="entry-note">同一 Wi-Fi 或互联网打开本页即可联机。无需注册，刷新页面会自动回到牌桌。</p>
         </div>
       </main>
+
+      <section id="roomsDrawer" class="rooms-drawer" aria-label="在线房间" aria-hidden="true">
+        <div class="rooms-drawer-inner">
+          <div class="online-rooms">
+            <div class="online-rooms-head">
+              <div class="online-rooms-title">
+                <p class="overline">LIVE TABLES</p>
+                <h2>在线房间</h2>
+              </div>
+              <div class="online-rooms-tools">
+                <span class="online-rooms-count" id="roomsCount"></span>
+                <button class="online-rooms-refresh" type="button" data-act="refreshRooms">刷新</button>
+                <button class="online-rooms-close" type="button" data-act="toggleRooms" aria-label="收起房间列表">×</button>
+              </div>
+            </div>
+            <div id="roomList" class="room-list" aria-live="polite"></div>
+            <p id="roomListEmpty" class="room-list-empty"></p>
+            <p id="roomListError" class="form-error" role="alert" hidden></p>
+          </div>
+        </div>
+      </section>
 
       <p class="landing-credit">由 HDSG &amp; deepseek-v4.1 制作</p>
 
@@ -154,6 +199,20 @@
         </button>
       </div>
     </section>
+
+    <div id="joinPassword" class="pwd-layer" hidden>
+      <div class="pwd-card" role="dialog" aria-modal="true" aria-labelledby="pwdTitle">
+        <p class="overline">PASSWORD REQUIRED</p>
+        <h3 id="pwdTitle">该房间需要密码</h3>
+        <p class="pwd-desc" id="pwdDesc"></p>
+        <input id="pwdInput" type="password" maxlength="32" autocomplete="off" placeholder="输入房间密码">
+        <p id="pwdError" class="form-error" role="alert"></p>
+        <div class="pwd-actions">
+          <button class="btn btn-ghost" type="button" data-act="pwdCancel">取消</button>
+          <button class="btn btn-primary" type="button" data-act="pwdConfirm">加入房间</button>
+        </div>
+      </div>
+    </div>
 
     <section id="lobby" class="screen lobby" hidden>
       <header id="lobbyTopbar" class="topbar"></header>

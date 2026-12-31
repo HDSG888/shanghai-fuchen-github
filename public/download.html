@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#eef2f7">
+  <title>下载游戏 · 商海浮沉</title>
+  <meta name="description" content="商海浮沉下载游戏：局域网版与云端版，从 GitHub Releases 获取。">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230c2424'/%3E%3Ccircle cx='32' cy='32' r='21' fill='none' stroke='%23d6b46a' stroke-width='3'/%3E%3Ctext x='32' y='42' text-anchor='middle' font-size='28' font-family='serif' fill='%23d6b46a'%3E商%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/portal.css">
+</head>
+<body>
+  <div class="p-bg" aria-hidden="true">
+    <i class="p-blob p-blob-a"></i>
+    <i class="p-blob p-blob-b"></i>
+    <i class="p-blob p-blob-c"></i>
+    <i class="p-grid"></i>
+  </div>
+
+  <header class="p-nav">
+    <a class="p-brand" href="/" aria-label="商海浮沉 云端入口">
+      <span class="p-mark" aria-hidden="true">商</span>
+      <span class="p-brand-word"><strong>商海浮沉</strong><small>MERCHANT TYCOON</small></span>
+    </a>
+    <a class="p-nav-tag" href="/" style="text-decoration:none"><i class="p-dot"></i>返回云端入口</a>
+  </header>
+
+  <main class="dl-wrap">
+    <section class="dl-head">
+      <a class="dl-back" href="/">← 返回云端入口</a>
+      <p class="p-eyebrow" style="margin-top:14px"><span>DOWNLOAD</span><i></i><span>下载游戏</span></p>
+      <h1>下载游戏</h1>
+      <p>两个版本都从 GitHub Releases 获取，下载流量不经过本服务器。只是加入房间的玩家不需要下载——浏览器打开云端入口即可。</p>
+    </section>
+
+    <div class="dl-grid">
+      <article class="dl-card">
+        <span class="dl-tag">LAN EDITION</span>
+        <h2>局域网版</h2>
+        <span class="dl-ver" data-dl-ver="lan">v3.9.9 · Windows 64 位（自带运行时）</span>
+        <p>适合家人 / 朋友在同一 Wi-Fi 下开黑。只在本机运行游戏服务，不包含任何云端代码，也不会上线到云端房间列表。</p>
+        <ul>
+          <li>同一 Wi-Fi / 局域网联机</li>
+          <li>完整规则：棋盘、交易、银行、人机、观战</li>
+          <li>不依赖新加坡服务器</li>
+        </ul>
+        <div class="dl-actions">
+          <a class="dl-download" data-dl="lan" href="https://github.com/HDSG888/shanghai-fuchen-github/releases/download/v3.9.9/shanghai-fuchen-v3.9.9.zip" target="_blank" rel="noopener">前往 GitHub 下载</a>
+          <a class="dl-link" data-dl-release="lan" href="https://github.com/HDSG888/shanghai-fuchen-github/releases/tag/v3.9.9" target="_blank" rel="noopener">查看 Release</a>
+        </div>
+        <div class="dl-meta" data-dl-meta="lan">约 55 MB · 从 GitHub 下载</div>
+      </article>
+
+      <article class="dl-card dl-cloud">
+        <span class="dl-tag">CLOUD EDITION</span>
+        <h2>云端版</h2>
+        <span class="dl-ver" data-dl-ver="cloud">v4.2.0 · Windows 64 位（自带运行时）</span>
+        <p>房主电脑本地运行引擎与 AI，通过云端中转站让朋友从公网加入。支持查询在线房间、公开 / 密码房、观战、人机等完整功能。</p>
+        <ul>
+          <li>房主本机运行，朋友跨网络从云端加入</li>
+          <li>开房自动上线到「在线房间」</li>
+          <li>内置云端地址配置，解压即用</li>
+        </ul>
+        <div class="dl-actions">
+          <a class="dl-download" data-dl="cloud" href="https://github.com/HDSG888/shanghai-fuchen-github/releases" target="_blank" rel="noopener">前往 GitHub 下载</a>
+          <a class="dl-link" data-dl-release="cloud" href="https://github.com/HDSG888/shanghai-fuchen-github/releases" target="_blank" rel="noopener">查看 Release</a>
+        </div>
+        <div class="dl-meta" data-dl-meta="cloud">最新云端版 v4.2.0 · 从 GitHub 下载</div>
+      </article>
+    </div>
+
+    <section class="dl-info">
+      <h3>下载完怎么运行？</h3>
+      <ol>
+        <li><b>解压</b>下载的压缩包到任意文件夹（不要在压缩包预览里直接双击）。</li>
+        <li><b>双击「开始游戏.bat」</b>，会弹出一个黑色窗口（本机游戏服务），游戏期间不要关闭它。</li>
+        <li>浏览器打开 <code>http://localhost:8787</code>，输入称号，选择「公开 / 需要密码」并创建房间。</li>
+        <li>云端版会自动把房间上线到云端：朋友打开本页点「开始游戏」→ 查询在线房间 → 加入 / 观战，或直接打开你的邀请链接。</li>
+      </ol>
+      <p class="p-note">第一次运行若 Windows 弹出防火墙提示，请勾选「专用网络」并允许访问。压缩包面向 Windows 10 / 11 64 位并自带 Node.js 运行时；macOS / Linux 房主可自行安装 Node.js 18+ 后运行 <code>node server.js</code>。</p>
+    </section>
+  </main>
+
+  <footer class="p-foot">由 HDSG &amp; deepseek-v4.1 制作 · <a href="/">云端入口</a></footer>
+
+  <script>
+    (function () {
+      'use strict';
+      var REPO = 'HDSG888/shanghai-fuchen-github';
+      function fmtSize(bytes) {
+        if (!bytes) return '';
+        var mb = bytes / 1048576;
+        return mb >= 1 ? mb.toFixed(1) + ' MB' : Math.round(bytes / 1024) + ' KB';
+      }
+      function setLink(kind, asset, release) {
+        var a = document.querySelector('[data-dl="' + kind + '"]');
+        if (a) a.href = asset.browser_download_url;
+        var relLink = document.querySelector('[data-dl-release="' + kind + '"]');
+        if (relLink) relLink.href = release.html_url;
+        var ver = document.querySelector('[data-dl-ver="' + kind + '"]');
+        if (ver) ver.textContent = release.tag_name + ' · Windows 64 位（自带运行时）';
+        var meta = document.querySelector('[data-dl-meta="' + kind + '"]');
+        if (meta) meta.textContent = fmtSize(asset.size) + ' · 从 GitHub 下载（' + asset.name + '）';
+      }
+      function markCloudPending() {
+        var a = document.querySelector('[data-dl="cloud"]');
+        if (a) {
+          a.href = 'https://github.com/' + REPO + '/releases';
+          a.textContent = '前往 GitHub Releases 查看';
+        }
+        var meta = document.querySelector('[data-dl-meta="cloud"]');
+        if (meta) meta.textContent = '云端版发布准备中，稍后可从 GitHub Releases 下载';
+        var ver = document.querySelector('[data-dl-ver="cloud"]');
+        if (ver) ver.textContent = 'v4.2.0 · 发布准备中';
+      }
+      function applyServerData(data) {
+        if (!data || !data.ok) return false;
+        if (data.lan) {
+          setLink('lan', { browser_download_url: data.lan.url, name: data.lan.name, size: data.lan.size }, { html_url: data.lan.releaseUrl, tag_name: data.lan.tag });
+        }
+        if (data.cloud) {
+          setLink('cloud', { browser_download_url: data.cloud.url, name: data.cloud.name, size: data.cloud.size }, { html_url: data.cloud.releaseUrl, tag_name: data.cloud.tag });
+        } else {
+          markCloudPending();
+        }
+        return true;
+      }
+      function resolveFromGitHubApi() {
+        fetch('https://api.github.com/repos/' + REPO + '/releases?per_page=30', {
+          headers: { Accept: 'application/vnd.github+json' },
+          cache: 'no-store'
+        }).then(function (res) {
+          if (!res.ok) throw new Error('http ' + res.status);
+          return res.json();
+        }).then(function (releases) {
+          if (!Array.isArray(releases)) return;
+          var lan = null;
+          var cloudList = [];
+          releases.forEach(function (rel) {
+            (rel.assets || []).forEach(function (asset) {
+              if (/^shanghai-fuchen-v3\.9\.9\.zip$/i.test(asset.name)) lan = { asset: asset, release: rel };
+              var m = asset.name.match(/^shanghai-fuchen-v(\d+\.\d+\.\d+)\.zip$/i);
+              if (m && /^4\./.test(m[1])) cloudList.push({ version: m[1], asset: asset, release: rel });
+            });
+          });
+          if (lan) setLink('lan', lan.asset, lan.release);
+          cloudList.sort(function (a, b) {
+            var pa = a.version.split('.').map(Number);
+            var pb = b.version.split('.').map(Number);
+            for (var i = 0; i < 3; i += 1) {
+              if (pa[i] !== pb[i]) return pb[i] - pa[i];
+            }
+            return 0;
+          });
+          if (cloudList.length) setLink('cloud', cloudList[0].asset, cloudList[0].release);
+          else markCloudPending();
+        }).catch(function () {
+          /* 离线或 GitHub API 不可用时保留静态链接；云端版若未发布则指向 Releases 页面 */
+          var cloudLink = document.querySelector('[data-dl="cloud"]');
+          if (cloudLink) cloudLink.href = 'https://github.com/' + REPO + '/releases';
+        });
+      }
+      function resolve() {
+        fetch('/api/downloads', { cache: 'no-store' }).then(function (res) {
+          if (!res.ok) throw new Error('http ' + res.status);
+          return res.json();
+        }).then(function (data) {
+          if (!applyServerData(data)) resolveFromGitHubApi();
+        }).catch(function () {
+          resolveFromGitHubApi();
+        });
+      }
+      if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', resolve);
+      else resolve();
+    })();
+  </script>
+</body>
+</html>

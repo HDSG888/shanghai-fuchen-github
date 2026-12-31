@@ -11,12 +11,24 @@ const D = require('./public/data.js');
 
 const PORT = Number(process.env.PORT) || 8787;
 const HOST = process.env.HOST || '0.0.0.0';
+// 房间数量上限：房主本机默认 500；云端托管实例通过 MAX_ROOMS 设为 10。
+const MAX_ROOMS = Number(process.env.MAX_ROOMS) || 500;
 const PUBLIC_DIR = path.join(__dirname, 'public');
+// 云端部署时可选：对外访问地址（例如 https://game.example.com），用于生成邀请链接。
+const PUBLIC_URL = String(process.env.PUBLIC_URL || '').trim().replace(/\/+$/, '');
+// 房主端可选：云端中转站地址（例如 https://game.example.com）。
+// 配置后，本机创建的房间会自动注册到中转站，远端玩家通过中转站加入；
+// 游戏引擎、AI、计时器仍然只在本机运行。
+const RELAY_URL = String(process.env.RELAY_URL || '').trim().replace(/\/+$/, '');
+const VERSION = require('./package.json').version;
 const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const MAX_PLAYERS = 6;
 const NAME_LIMIT = 12;
 const AI_TAKEOVER_SUFFIX = ' AI托管中';
 const AI_DIFFICULTY_VALUES = ['easy', 'standard'];
+
+/** 房主端云端中转桥（仅在有 RELAY_URL 且作为主程序启动时创建）。 */
+let relayBridge = null;
 
 const SEAT_PROFILES = D.PLAYER_ICONS;
 
@@ -214,7 +226,33 @@ function clientMeta(body) {
   };
 }
 
-function createRoom(hostName, client) {
+function hashRoomPassword(password, salt) {
+  return crypto.scryptSync(String(password), salt, 32).toString('hex');
+}
+
+function setRoomPassword(room, password) {
+  const raw = String(password == null ? '' : password);
+  if (!raw) {
+    room.passwordSalt = null;
+    room.passwordHash = null;
+    return;
+  }
+  if (raw.length > 64) throw new HttpError(400, '房间密码过长（最多 64 位）。', 'PASSWORD_TOO_LONG');
+  room.passwordSalt = crypto.randomBytes(16).toString('hex');
+  room.passwordHash = hashRoomPassword(raw, room.passwordSalt);
+}
+
+function roomPasswordMatches(room, password) {
+  if (!room || !room.passwordHash) return true;
+  const raw = password == null ? '' : String(password);
+  if (!raw) return false;
+  const salt = room.passwordSalt || '';
+  const expected = Buffer.from(room.passwordHash, 'hex');
+  const actual = Buffer.from(hashRoomPassword(raw, salt), 'hex');
+  return expected.length === actual.length && crypto.timingSafeEqual(expected, actual);
+}
+
+function createRoom(hostName, client, options) {
   const code = roomCode();
   const profile = SEAT_PROFILES[0];
   const meta = clientMeta(client);
@@ -252,6 +290,9 @@ function createRoom(hostName, client) {
     aiDifficulty: 'standard',
     allowAllBots: false,
     allBotsMode: false,
+    isPublic: true,
+    passwordSalt: null,
+    passwordHash: null,
     botTradeAttempts: new Map(),
     createdAt: Date.now(),
     updatedAt: Date.now(),
@@ -259,6 +300,7 @@ function createRoom(hostName, client) {
     connectionCounts: new Map(),
     offlineTimers: new Map()
   };
+  if (options && options.password) setRoomPassword(room, options.password);
   rooms.set(code, room);
   return { room, player: host };
 }
@@ -319,7 +361,7 @@ function removePlayerFromRoom(room, playerId) {
     room.hostId = nextHost ? nextHost.id : null;
   }
   if (!room.players.length) {
-    rooms.delete(room.code);
+    dropRoomRecord(room);
   }
   return removed;
 }
@@ -388,6 +430,8 @@ function buildPublicState(room) {
     aiDifficulty: cleanAiDifficulty(room.aiDifficulty),
     allowAllBots: Boolean(room.allowAllBots),
     allBotsMode: Boolean(room.allBotsMode),
+    isPublic: room.isPublic !== false,
+    hasPassword: Boolean(room.passwordHash),
     serverTime: Date.now(),
     canStart:
       room.phase === 'lobby' &&
@@ -399,6 +443,53 @@ function buildPublicState(room) {
       activePlayers.length >= 2 &&
       activePlayers.some((p) => p.isBot)
   };
+}
+
+/**
+ * Public room summary for the online room list. Never includes tokens,
+ * player ids or anything that is not already visible at the table.
+ */
+function publicRoomSummary(room) {
+  if (!room) return null;
+  const active = activeRoomPlayers(room);
+  const limit = Math.min(MAX_PLAYERS, maxPlayersFor(room));
+  const preset = D.BOARD_PRESETS[room.settings.boardSize] || D.BOARD_PRESETS.large;
+  const host = room.players.find((p) => p.id === room.hostId) || null;
+  return {
+    code: room.code,
+    hostName: host ? host.name : '',
+    phase: room.phase,
+    players: active.length,
+    maxPlayers: limit,
+    onlinePlayers: active.filter((p) => p.isBot || p.online).length,
+    botPlayers: active.filter((p) => p.isBot).length,
+    spectators: roomSpectators(room).filter((s) => s.online).length,
+    boardSize: room.settings.boardSize,
+    boardName: preset.name,
+    tiles: preset.tiles,
+    hasPassword: Boolean(room.passwordHash),
+    round: room.game && Number(room.game.round) ? Number(room.game.round) : 0,
+    turnSeconds: room.settings.turnSeconds || 0,
+    winMode: room.settings.winMode,
+    joinable: room.phase === 'lobby' && active.length < limit,
+    spectatable: true,
+    isPublic: room.isPublic !== false,
+    createdAt: room.createdAt,
+    updatedAt: room.updatedAt
+  };
+}
+
+function publicRoomList() {
+  const list = [];
+  rooms.forEach((room) => {
+    if (room.isPublic === false) return;
+    if (room.phase === 'ended') return;
+    const summary = publicRoomSummary(room);
+    if (summary) list.push(summary);
+  });
+  const rank = (item) => (item.phase === 'lobby' ? 0 : 1);
+  list.sort((a, b) => rank(a) - rank(b) || (b.updatedAt || 0) - (a.updatedAt || 0));
+  return list;
 }
 
 function sendEvent(res, event, payload) {
@@ -585,6 +676,13 @@ function closeRoom(room, message) {
     }
   });
   if (room.clients) room.clients.clear();
+  dropRoomRecord(room);
+}
+
+/** 房间从本机移除时，同时通知云端中转站下线，并停掉对应轮询。 */
+function dropRoomRecord(room) {
+  if (!room) return;
+  if (relayBridge) relayBridge.unpublish(room);
   rooms.delete(room.code);
 }
 
@@ -780,7 +878,7 @@ function startGame(room, options) {
 
 function removeRoomIfEmpty(room) {
   if (room && !room.players.length) {
-    rooms.delete(room.code);
+    dropRoomRecord(room);
   }
 }
 
@@ -809,6 +907,14 @@ async function handleLobbyAction(room, player, action, payload) {
     if (room.phase !== 'lobby') throw new HttpError(400, '游戏已经开始。');
     requireHost(room, player);
     room.aiDifficulty = cleanAiDifficulty(payload && payload.difficulty);
+    room.updatedAt = Date.now();
+    return;
+  }
+
+  if (action === 'lobby.public') {
+    requireHost(room, player);
+    const visible = !(payload && (payload.public === false || payload.public === 'false'));
+    room.isPublic = visible;
     room.updatedAt = Date.now();
     return;
   }
@@ -1059,8 +1165,21 @@ async function handleAction(req, res) {
 
 async function handleCreate(req, res) {
   const body = await readBody(req);
-  if (rooms.size > 500) throw new HttpError(503, '服务器房间数量已达上限。');
-  const { room, player } = createRoom(body.name, body);
+  if (rooms.size >= MAX_ROOMS) {
+    const message = MAX_ROOMS <= 50
+      ? `云端房已满（最多 ${MAX_ROOMS} 间），请稍后再试。`
+      : `服务器房间数量已达上限（${MAX_ROOMS} 间）。`;
+    throw new HttpError(503, message, 'ROOMS_FULL');
+  }
+  const wantsPassword = body.access === 'password';
+  const password = wantsPassword ? String(body.password == null ? '' : body.password) : '';
+  if (wantsPassword && !password) {
+    throw new HttpError(400, '请输入房间密码。', 'NEED_PASSWORD');
+  }
+  if (wantsPassword && password.length > 64) {
+    throw new HttpError(400, '房间密码过长（最多 64 位）。', 'PASSWORD_TOO_LONG');
+  }
+  const { room, player } = createRoom(body.name, body, { password });
   room.updatedAt = Date.now();
   json(res, 200, {
     ok: true,
@@ -1069,12 +1188,17 @@ async function handleCreate(req, res) {
     playerId: player.id,
     state: buildPublicState(room)
   });
+  if (relayBridge) setImmediate(() => relayBridge.publish(room));
 }
 
 async function handleJoin(req, res) {
   const body = await readBody(req);
   const room = getRoom(body.code);
   if (!room) throw new HttpError(404, '房间不存在，请检查房间号。', 'NO_ROOM');
+  if (room.passwordHash && !roomPasswordMatches(room, body.password)) {
+    const empty = body.password == null || body.password === '';
+    throw new HttpError(401, empty ? '该房间需要密码。' : '房间密码不正确。', empty ? 'PASSWORD_REQUIRED' : 'WRONG_PASSWORD');
+  }
   const wantsSpectate = Boolean(body.spectate) || room.phase !== 'lobby';
   if (wantsSpectate) {
     const meta = clientMeta(body);
@@ -1277,14 +1401,75 @@ async function route(req, res) {
   const { pathname } = url;
   res.setHeader('Referrer-Policy', 'same-origin');
 
-  if (pathname === '/api/health' && req.method === 'GET') {
+  if (pathname === '/api/health') {
+    // 门户页需要从公网页面探测本机是否正在运行本地游戏服务。
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Private-Network', 'true');
+    if (req.method === 'OPTIONS') {
+      res.writeHead(204, {
+        'Access-Control-Allow-Methods': 'GET, OPTIONS',
+        'Access-Control-Allow-Headers': 'content-type',
+        'Access-Control-Max-Age': '600'
+      });
+      res.end();
+      return;
+    }
+    if (req.method !== 'GET') {
+      json(res, 405, { ok: false, error: '请求方法不允许。' });
+      return;
+    }
     json(res, 200, {
       ok: true,
+      mode: 'host',
+      version: VERSION,
       rooms: rooms.size,
       players: Array.from(rooms.values()).reduce((sum, r) => sum + r.players.length, 0),
       lan: getLanUrls(),
+      relayUrl: RELAY_URL || null,
+      // 本机开了中转时，邀请链接默认指向云端入口，远端玩家才能加入。
+      publicUrl: PUBLIC_URL || RELAY_URL || null,
       uptime: process.uptime()
     });
+    return;
+  }
+
+  if (pathname === '/api/internal/stats' && req.method === 'GET') {
+    const list = Array.from(rooms.values());
+    json(res, 200, {
+      ok: true,
+      pid: process.pid,
+      rooms: rooms.size,
+      active: list.filter((room) => room.phase !== 'ended').length,
+      clients: list.reduce((sum, room) => sum + (room.clients ? room.clients.size : 0), 0),
+      uptime: process.uptime()
+    });
+    return;
+  }
+
+  if (pathname === '/api/client-error' && req.method === 'POST') {
+    // 房主本机页面也接受前端错误上报，仅写本机控制台，方便排查。
+    try {
+      const body = await readBody(req);
+      const entry = {
+        at: new Date().toISOString(),
+        room: String(body.room || '').slice(0, 12),
+        message: String(body.message || '').slice(0, 500),
+        source: String(body.source || '').slice(0, 300),
+        line: Number(body.line) || 0,
+        col: Number(body.col) || 0,
+        stack: String(body.stack || '').slice(0, 1500)
+      };
+      console.error('[client-error]', JSON.stringify(entry));
+    } catch (err) {
+      void err;
+    }
+    json(res, 200, { ok: true });
+    return;
+  }
+
+  if (pathname === '/api/rooms' && req.method === 'GET') {
+    const list = publicRoomList();
+    json(res, 200, { ok: true, rooms: list, total: list.length, serverTime: Date.now() });
     return;
   }
 
@@ -1351,20 +1536,33 @@ server.on('error', (err) => {
   process.exit(1);
 });
 
-server.listen(PORT, HOST, () => {
-  const lan = getLanUrls();
-  const line = '─'.repeat(58);
-  console.log(`\n${line}`);
-  console.log(`  ${D.BRAND} · 局域网大富翁`);
-  console.log(`${line}`);
-  console.log(`  本机访问   http://localhost:${PORT}`);
-  lan.forEach((item) => {
-    console.log(`  局域网     ${item.url}   (${item.name})`);
+if (require.main === module) {
+  server.listen(PORT, HOST, () => {
+    const lan = getLanUrls();
+    const line = '─'.repeat(58);
+    console.log(`\n${line}`);
+    console.log(`  ${D.BRAND} · 联机大富翁  v${VERSION}`);
+    console.log(`${line}`);
+    console.log(`  本机访问   http://localhost:${PORT}`);
+    if (PUBLIC_URL) console.log(`  公网访问   ${PUBLIC_URL}`);
+    if (RELAY_URL) {
+      const RelayBridge = require('./relay-bridge');
+      relayBridge = RelayBridge.createRelayBridge({
+        relayUrl: RELAY_URL,
+        port: PORT,
+        roomInfo: publicRoomSummary,
+        log: (message) => console.log(`  [云端中转] ${message}`)
+      });
+      console.log(`  云端中转   ${RELAY_URL}（开房后自动上线；游戏仍在本机运行）`);
+    }
+    lan.forEach((item) => {
+      console.log(`  局域网     ${item.url}   (${item.name})`);
+    });
+    if (!lan.length) console.log('  未检测到可用的局域网 IPv4 地址。');
+    console.log(`${line}`);
+    console.log('  按 Ctrl+C 停止服务。\n');
   });
-  if (!lan.length) console.log('  未检测到可用的局域网 IPv4 地址。');
-  console.log(`${line}`);
-  console.log('  按 Ctrl+C 停止服务。\n');
-});
+}
 
 const AI_SPEED_DELAY = { fast: 800, standard: 1400, realistic: 2100 };
 const botTimer = setInterval(() => {
@@ -1405,7 +1603,7 @@ const cleanup = setInterval(() => {
           void err;
         }
       });
-      rooms.delete(code);
+      dropRoomRecord(room);
     }
   });
 }, 30 * 60 * 1000);
@@ -1413,6 +1611,7 @@ if (cleanup.unref) cleanup.unref();
 
 function shutdown() {
   console.log('\n正在关闭服务…');
+  if (relayBridge) relayBridge.shutdown();
   rooms.forEach((room) => {
     room.clients.forEach((c) => {
       try {
@@ -1429,4 +1628,4 @@ function shutdown() {
 process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
 
-module.exports = { server, rooms, buildPublicState };
+module.exports = { server, rooms, buildPublicState, publicRoomSummary, publicRoomList };

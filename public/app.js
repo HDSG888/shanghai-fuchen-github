@@ -84,6 +84,16 @@
     theme: 'daylight',
     themeOpen: false,
     lobbyAdvanced: false,
+    roomList: [],
+    roomListTotal: 0,
+    roomListSig: '',
+    roomListLoaded: false,
+    roomListLoading: false,
+    roomListError: '',
+    entryAccess: 'public',
+    roomsOpen: false,
+    relayMode: false,
+    pwdJoin: null,
     activeScreen: null,
     auctionPeek: false,
     focusOwnerId: null,
@@ -123,6 +133,60 @@
 
   let eventSource = null;
   let audioContext = null;
+
+  /* 前端错误上报：云端入口写入结构化日志，本机服务只打到控制台。 */
+  const clientErrorState = { count: 0, windowStart: Date.now(), lastKey: '', lastAt: 0 };
+  function reportClientError(raw) {
+    try {
+      const message = String((raw && raw.message) || 'Unknown error').slice(0, 400);
+      const source = String((raw && raw.source) || '').slice(0, 300);
+      const stack = String((raw && raw.stack) || '').slice(0, 1400);
+      const room = (ui && ui.state && ui.state.code) || '';
+      const key = `${message}|${source}`;
+      const now = Date.now();
+      if (key === clientErrorState.lastKey && now - clientErrorState.lastAt < 5000) return;
+      if (now - clientErrorState.windowStart > 60000) {
+        clientErrorState.windowStart = now;
+        clientErrorState.count = 0;
+      }
+      if (clientErrorState.count >= 12) return;
+      clientErrorState.count += 1;
+      clientErrorState.lastKey = key;
+      clientErrorState.lastAt = now;
+      fetch('/api/client-error', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          message,
+          source,
+          stack,
+          line: Number(raw && raw.line) || 0,
+          col: Number(raw && raw.col) || 0,
+          room,
+          page: location.pathname
+        }),
+        keepalive: true
+      }).catch(() => {});
+    } catch (err) {
+      /* 上报失败不能影响游戏 */
+    }
+  }
+  window.addEventListener('error', (event) => {
+    reportClientError({
+      message: (event && (event.message || (event.error && event.error.message))) || 'error',
+      source: event && event.filename,
+      line: event && event.lineno,
+      col: event && event.colno,
+      stack: event && event.error && event.error.stack
+    });
+  });
+  window.addEventListener('unhandledrejection', (event) => {
+    const reason = event && event.reason;
+    reportClientError({
+      message: (reason && reason.message) || String(reason),
+      stack: reason && reason.stack
+    });
+  });
 
   /* ------------------------------------------------------------------ */
   /* 基础工具                                                           */
@@ -1359,6 +1423,9 @@
 
   function applyState(next, source) {
     if (!next) return;
+    // 已经主动离开/被移出（会话被清空）后，忽略迟到的房间状态，
+    // 避免“离开后必须刷新才能回到首页”的竞态。
+    if (!ui.session) return;
     if (
       next.players &&
       ui.meId &&
@@ -1585,6 +1652,10 @@
   }
 
   function leaveLocal(message) {
+    if (eventSource) {
+      try { eventSource.close(); } catch (err) { void err; }
+      eventSource = null;
+    }
     clearSession();
     if (ui.motionLock) finishMotion();
     ui.state = null;
@@ -1604,6 +1675,7 @@
     window.history.replaceState({}, '', url);
     if (message) setLandingError(message);
     render();
+    setRoomsOpen(false);
   }
 
   async function resumeSession(code, token, playerId) {
@@ -1629,12 +1701,29 @@
 
   async function onCreate() {
     if (ui.busy) return;
+    if (ui.relayMode) {
+      setLandingError('云端只提供房间目录与数据中转，请在房主电脑上运行游戏开房并上线。');
+      return;
+    }
     const name = $('#createName').value.trim();
+    const wantsPassword = ui.entryAccess === 'password';
+    const password = wantsPassword ? $('#createPassword').value : '';
+    if (wantsPassword && !password) {
+      setLandingError('请输入房间密码。');
+      const input = $('#createPassword');
+      if (input) input.focus();
+      return;
+    }
     setLandingError('');
     ui.busy = true;
     setEntryBusy(true);
     try {
-      const data = await api('/api/create', { name, ...clientMeta() });
+      const data = await api('/api/create', {
+        name,
+        access: wantsPassword ? 'password' : 'public',
+        password,
+        ...clientMeta()
+      });
       ui.meId = data.playerId;
       saveSession(data.code, data.token, data.playerId);
       if (name) saveJSON(NAME_KEY, name);
@@ -1642,6 +1731,7 @@
       updateURLRoom(data.code);
       connectStream();
       render();
+      setRoomsOpen(false);
       sfx('coin');
     } catch (err) {
       sfx('error');
@@ -1652,7 +1742,7 @@
     }
   }
 
-  async function onJoin(spectate = false) {
+  async function onJoin(spectate = false, password = '') {
     if (ui.busy) return;
     const code = cleanRoomCode($('#joinCode').value);
     const name = ($('#joinName').value || $('#createName').value).trim();
@@ -1664,7 +1754,8 @@
     ui.busy = true;
     setEntryBusy(true);
     try {
-      const data = await api('/api/join', { code, name, spectate: Boolean(spectate), ...clientMeta() });
+      const data = await api('/api/join', { code, name, spectate: Boolean(spectate), password: password || '', ...clientMeta() });
+      closePasswordPrompt();
       ui.meId = data.playerId;
       saveSession(data.code, data.token, data.playerId);
       if (name) saveJSON(NAME_KEY, name);
@@ -1672,11 +1763,16 @@
       updateURLRoom(data.code);
       connectStream();
       render();
+      setRoomsOpen(false);
       if (data.role === 'spectator') toast('已作为观战者加入房间。', 'success');
       sfx('coin');
     } catch (err) {
       sfx('error');
-      setLandingError(err.message || '加入房间失败。');
+      if (err.code === 'PASSWORD_REQUIRED' || err.code === 'WRONG_PASSWORD') {
+        openPasswordPrompt(code, spectate, err.code === 'WRONG_PASSWORD' ? '密码不正确，请重试。' : '');
+      } else {
+        setLandingError(err.message || '加入房间失败。');
+      }
     } finally {
       ui.busy = false;
       setEntryBusy(false);
@@ -1684,10 +1780,70 @@
   }
 
   function setEntryBusy(busy) {
-    ['#btnCreate', '#btnJoin', '#btnSpectate'].forEach((selector) => {
+    ['#btnCreate', '#btnJoin', '#btnSpectate', '#pwdConfirm'].forEach((selector) => {
       const btn = $(selector);
       if (btn) btn.disabled = busy;
     });
+  }
+
+  function setEntryAccess(mode) {
+    ui.entryAccess = mode === 'password' ? 'password' : 'public';
+    $$('[data-entry-access]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.entryAccess === ui.entryAccess);
+    });
+    const field = $('#entryPassword');
+    if (field) {
+      const open = ui.entryAccess === 'password';
+      field.classList.toggle('is-open', open);
+      field.setAttribute('aria-hidden', open ? 'false' : 'true');
+    }
+    requestAnimationFrame(() => syncCapsuleSliders());
+    if (ui.entryAccess === 'password') {
+      setTimeout(() => {
+        const input = $('#createPassword');
+        if (input) input.focus();
+      }, 260);
+    }
+  }
+
+  function openPasswordPrompt(code, spectate, message) {
+    ui.pwdJoin = { code, spectate: Boolean(spectate) };
+    const layer = $('#joinPassword');
+    if (!layer) return;
+    const desc = $('#pwdDesc');
+    if (desc) desc.textContent = `房间 ${code}`;
+    const input = $('#pwdInput');
+    if (input) input.value = '';
+    const err = $('#pwdError');
+    if (err) err.textContent = message || '';
+    layer.hidden = false;
+    setLandingError('');
+    setTimeout(() => {
+      if (input) input.focus();
+    }, 80);
+  }
+
+  function closePasswordPrompt() {
+    ui.pwdJoin = null;
+    const layer = $('#joinPassword');
+    if (layer) layer.hidden = true;
+    const err = $('#pwdError');
+    if (err) err.textContent = '';
+  }
+
+  function submitPasswordJoin() {
+    if (!ui.pwdJoin) return;
+    const input = $('#pwdInput');
+    const password = input ? input.value : '';
+    if (!password) {
+      const err = $('#pwdError');
+      if (err) err.textContent = '请输入房间密码。';
+      if (input) input.focus();
+      return;
+    }
+    const job = ui.pwdJoin;
+    $('#joinCode').value = job.code;
+    onJoin(job.spectate, password);
   }
 
   function updateURLRoom(code) {
@@ -1706,6 +1862,12 @@
       const res = await fetch('/api/health', { cache: 'no-store' });
       if (!res.ok) return;
       const data = await res.json();
+      ui.relayMode = data.mode === 'relay';
+      document.documentElement.dataset.relay = ui.relayMode ? '1' : '0';
+      if (data.publicUrl) {
+        ui.shareBase = String(data.publicUrl).replace(/\/+$/, '');
+        return;
+      }
       const host = window.location.hostname;
       const localHost = ['localhost', '127.0.0.1', '::1', '[::1]'].includes(host);
       if (localHost && Array.isArray(data.lan) && data.lan.length && data.lan[0].url) {
@@ -1713,6 +1875,124 @@
       }
     } catch (err) {
       /* 离线打开时仍使用当前地址 */
+    }
+  }
+
+  /* 在线房间一览：点击「查询在线房间」后按需拉取并动画展开，不做后台轮询。 */
+  function roomCardHTML(room, index) {
+    const waiting = room.phase === 'lobby';
+    const full = Number(room.players) >= Number(room.maxPlayers);
+    const canJoin = waiting && !full;
+    const joinBtn = canJoin
+      ? `<button class="btn btn-primary btn-sm room-card-action" type="button" data-act="roomEnter" data-code="${esc(room.code)}" data-mode="join">加入</button>`
+      : '';
+    const watchBtn = `<button class="btn btn-ghost btn-sm room-card-action" type="button" data-act="roomEnter" data-code="${esc(room.code)}" data-mode="spectate">观战</button>`;
+    const status = waiting ? '等待中' : '进行中';
+    const round = !waiting && Number(room.round) > 0 ? `<i>·</i><span>第 ${Number(room.round)} 轮</span>` : '';
+    const lock = room.hasPassword ? '<span class="room-card-lock">需密码</span>' : '';
+    return `
+      <article class="room-card ${waiting ? 'is-waiting' : 'is-playing'}" style="--i:${Number(index) || 0}">
+        <div class="room-card-top">
+          <span class="room-card-status">${status}</span>
+          <span class="room-card-top-tags">${lock}<span class="room-card-code">${esc(room.code)}</span></span>
+        </div>
+        <div class="room-card-main">
+          <p class="room-card-host"><span>房主</span><b>${esc(room.hostName || '—')}</b></p>
+          <p class="room-card-meta">
+            <span>${esc(room.boardName || '')}</span><i>·</i><span>${Number(room.tiles) || 0} 格</span><i>·</i><span>${Number(room.players) || 0} / ${Number(room.maxPlayers) || 0} 人</span>${round}
+          </p>
+        </div>
+        <div class="room-card-actions">${joinBtn}${watchBtn}</div>
+      </article>`;
+  }
+
+  function renderRoomList() {
+    const listEl = $('#roomList');
+    const emptyEl = $('#roomListEmpty');
+    const errEl = $('#roomListError');
+    const countEl = $('#roomsCount');
+    if (!listEl) return;
+    if (errEl) {
+      errEl.hidden = !ui.roomListError;
+      if (ui.roomListError) errEl.textContent = ui.roomListError;
+    }
+    const rooms = Array.isArray(ui.roomList) ? ui.roomList : [];
+    if (!ui.roomListLoaded) {
+      listEl.innerHTML = '';
+      if (emptyEl) {
+        emptyEl.hidden = false;
+        emptyEl.textContent = '正在查询在线房间…';
+      }
+      if (countEl) countEl.textContent = '';
+      return;
+    }
+    if (!rooms.length) {
+      listEl.innerHTML = '';
+      if (emptyEl) {
+        emptyEl.hidden = false;
+        emptyEl.textContent = ui.roomListError ? '' : '暂时没有公开房间，在房主电脑上开一桌并上线到云端吧。';
+      }
+      if (countEl) countEl.textContent = '';
+      return;
+    }
+    if (emptyEl) emptyEl.hidden = true;
+    if (countEl) countEl.textContent = `在线 ${ui.roomListTotal || rooms.length}`;
+    listEl.innerHTML = rooms.map(roomCardHTML).join('');
+  }
+
+  async function loadRoomList(force = false) {
+    if (ui.state) return;
+    if (ui.roomListLoading) return;
+    ui.roomListLoading = true;
+    try {
+      const res = await fetch('/api/rooms', { cache: 'no-store' });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      if (!data || !Array.isArray(data.rooms)) throw new Error('bad payload');
+      const rooms = data.rooms.slice(0, 60);
+      const sig = JSON.stringify(rooms);
+      ui.roomListError = '';
+      ui.roomListLoaded = true;
+      ui.roomListTotal = Number(data.total) || rooms.length;
+      if (sig !== ui.roomListSig || force) {
+        ui.roomListSig = sig;
+        ui.roomList = rooms;
+        renderRoomList();
+      } else if (ui.roomListTotal) {
+        const countEl = $('#roomsCount');
+        if (countEl) countEl.textContent = `在线 ${ui.roomListTotal}`;
+      }
+    } catch (err) {
+      ui.roomListError = '房间列表加载失败，请稍后重试。';
+      ui.roomListLoaded = true;
+      renderRoomList();
+    } finally {
+      ui.roomListLoading = false;
+    }
+  }
+
+  function setRoomsOpen(open) {
+    const next = Boolean(open);
+    ui.roomsOpen = next;
+    const drawer = $('#roomsDrawer');
+    const trigger = $('#btnQueryRooms');
+    if (drawer) {
+      drawer.classList.toggle('is-open', next);
+      drawer.setAttribute('aria-hidden', next ? 'false' : 'true');
+    }
+    if (trigger) {
+      trigger.classList.toggle('is-open', next);
+      trigger.setAttribute('aria-expanded', next ? 'true' : 'false');
+      const label = trigger.querySelector('.rooms-query-label');
+      if (label) label.textContent = next ? '收起在线房间' : '查询在线房间';
+    }
+    if (next) {
+      if (!ui.roomListLoaded) renderRoomList();
+      loadRoomList(true);
+      requestAnimationFrame(() => {
+        if (!drawer) return;
+        try { drawer.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch (err) { void err; }
+      });
     }
   }
 
@@ -1741,13 +2021,14 @@
     else if (s && s.settings) setActiveBoard(s.settings.boardSize);
     if (!s) {
       showScreen('landing');
+      syncCapsuleSliders();
       if (ui.manualModal && ui.manualModal.type === 'help') {
         renderModals();
       } else {
         $('#modalRoot').innerHTML = '';
         ui.modalSig = '';
       }
-      document.title = window.DSH_I18N ? window.DSH_I18N.translate('商海浮沉 · 局域网大富翁') : '商海浮沉 · 局域网大富翁';
+      document.title = window.DSH_I18N ? window.DSH_I18N.translate('商海浮沉 · 联机大富翁') : '商海浮沉 · 联机大富翁';
       $('#connectionBanner').hidden = true;
       renderThemePanel();
       return;
@@ -1939,6 +2220,7 @@
       </div>
       <div class="topbar-center">${roomChip()}</div>
       <div class="topbar-right">
+        <button class="btn btn-ghost btn-sm leave-room-btn" type="button" data-act="leave" title="离开房间">离开房间</button>
         <button class="icon-btn theme-trigger" type="button" data-act="theme" title="切换界面主题" aria-label="切换界面主题"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"></circle><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor" stroke="none"></path></svg></button>
         ${languageChip()}
         <button class="icon-btn chat-launch" type="button" data-act="openChat" title="聊天" aria-label="聊天">💬${chatUnread ? `<span class="tab-badge chat-icon-badge">${chatUnread}</span>` : ''}</button>
@@ -2104,6 +2386,10 @@
           <label>免租功能 <span class="setting-range">仅 3 人及以上棋局生效；默认开启；开局后锁定</span></label>
           ${settingOptions('rentFreeEnabled', ['on', 'off'], settings.rentFreeEnabled === false ? 'off' : 'on', ['开启', '关闭'], false)}
         </div>
+        <div class="settings-row">
+          <label>房间可见性 <span class="setting-range">公开后出现在在线房间一览中；仅凭房间号则只能通过链接或房间号加入</span></label>
+          ${settingOptions('roomVisible', ['public', 'code'], s.isPublic === false ? 'code' : 'public', ['公开', '仅凭房间号'], false)}
+        </div>
         ${settings.winMode === 'rounds' ? `
         <div class="settings-row">
           <label>轮次上限（每人行动一次为一轮）</label>
@@ -2116,6 +2402,7 @@
         <div class="settings-row"><label>胜利条件</label><div class="lobby-static">${settings.winMode === 'rounds' ? `限定 ${settings.roundLimit} 轮，资产最高者胜` : '最后未破产者获胜'}</div></div>
         <div class="settings-row"><label>AI 行动节奏</label><div class="lobby-static">${settings.aiSpeed === 'fast' ? '最快 0.8 秒' : settings.aiSpeed === 'realistic' ? '拟真 2.1 秒' : '标准 1.4 秒'}</div></div>
         <div class="settings-row"><label>免租功能</label><div class="lobby-static">${settings.rentFreeEnabled === false ? '关闭' : '开启（仅 3 人及以上）'}</div></div>
+        <div class="settings-row"><label>房间可见性</label><div class="lobby-static">${s.isPublic === false ? '仅凭房间号' : '公开'}</div></div>
       `;
     const settingsPanel = `
       <div class="settings-basic">${basicSettings}${aiSetting}</div>
@@ -2132,8 +2419,9 @@
       <div class="lobby-main">
         <section class="invite-panel">
           <p class="lobby-eyebrow">PRIVATE TABLE · ${esc(s.code)}</p>
+          <p class="lobby-access-chip ${s.hasPassword ? 'is-locked' : ''}">${s.hasPassword ? '需要密码' : '公开'}</p>
           <h2 class="invite-title">等朋友入座，<br>再让这座城市沸腾。</h2>
-          <p class="invite-desc">把房间号或邀请链接发给同一局域网内的朋友。最多 6 人；小 / 中棋盘最多 5 人。所有人准备后由房主开局。</p>
+          <p class="invite-desc">把房间号或邀请链接发给朋友，同一 Wi-Fi 或任何能访问本服务器的人都可以加入。最多 6 人；小 / 中棋盘最多 5 人。所有人准备后由房主开局。</p>
           <div class="invite-code-wrap">
             <div class="invite-code">${esc(s.code)}<small>ROOM CODE</small></div>
           </div>
@@ -2248,6 +2536,7 @@
         ${nudgeButtonHTML()}
       </div>
       <div class="topbar-right">
+        ${isTrueSpectator() ? '<button class="btn btn-ghost btn-sm leave-room-btn" type="button" data-act="leave" title="离开房间">离开房间</button>' : ''}
         <button class="icon-btn theme-trigger" type="button" data-act="theme" title="切换界面主题" aria-label="切换界面主题"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"></circle><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor" stroke="none"></path></svg></button>
         ${languageChip()}
         <button class="icon-btn help-btn" type="button" data-act="help" title="游戏规则" aria-label="游戏规则"><b>?</b></button>
@@ -4655,7 +4944,7 @@
             : '<div class="qr-error">二维码生成失败，请改用复制邀请链接。</div>'}
           <p class="qr-url-label">当前邀请地址</p>
           <code class="qr-url">${esc(url)}</code>
-          <p class="modal-note">同一局域网内用手机扫码，或复制邀请链接。</p>
+      <p class="modal-note">用手机扫码，或把邀请链接发给朋友。</p>
         </div>`,
       foot: `
         <button class="btn btn-ghost" type="button" data-act="closeModal">关闭</button>
@@ -4935,6 +5224,31 @@
       landingDeedPreview(Number(el.dataset.tile));
       return;
     }
+    if (act === 'toggleRooms') {
+      sfx('click');
+      setRoomsOpen(!ui.roomsOpen);
+      return;
+    }
+    if (act === 'pwdCancel') {
+      closePasswordPrompt();
+      return;
+    }
+    if (act === 'pwdConfirm') {
+      submitPasswordJoin();
+      return;
+    }
+    if (act === 'roomEnter') {
+      const code = cleanRoomCode(el.dataset.code);
+      if (code.length !== 6) return;
+      $('#joinCode').value = code;
+      onJoin(el.dataset.mode === 'spectate');
+      return;
+    }
+    if (act === 'refreshRooms') {
+      sfx('click');
+      loadRoomList(true);
+      return;
+    }
     if (act === 'closeModal') {
       if (el.dataset.backdrop === '1' && event.target.closest('.modal-card')) return;
       closeModalAnimated();
@@ -5174,6 +5488,14 @@
         sendAction('lobby.aiDifficulty', { difficulty: value });
         return;
       }
+      if (key === 'roomVisible') {
+        sfx('click');
+        const isPublic = value === 'public';
+        sendAction('lobby.public', { public: isPublic }).then((result) => {
+          if (result && result.ok) toast(isPublic ? '房间已设为公开。' : '房间已设为仅凭房间号加入。', 'success');
+        });
+        return;
+      }
       if (key === 'boardSize' && value === 'large' && s.settings.boardSize !== 'large') {
         ui.manualModal = { type: 'largeBoardWarning', payload: { size: 'large' } };
         ui.forceModal = true;
@@ -5317,9 +5639,40 @@
       return;
     }
     if (act === 'leave') {
-      if (!window.confirm('离开房间？大厅中的位置将被释放。')) return;
-      const result = await sendAction('lobby.leave');
-      if (!result.ok && !ui.session) leaveLocal();
+      const inGame = ui.state && ui.state.phase !== 'lobby';
+      const message = inGame ? '离开房间？你将退出观战。' : '离开房间？大厅中的位置将被释放。';
+      if (!window.confirm(message)) return;
+      if (!ui.session) {
+        leaveLocal();
+        return;
+      }
+      if (ui.busy) return;
+      const session = ui.session;
+      ui.busy = true;
+      busyButtonStart();
+      try {
+        // 直接调用接口而不经过 applyState：离开后服务端可能仍返回房间状态
+        // （其他玩家还在房里），这里必须忽略它并立即回到首页。
+        await api('/api/action', {
+          code: session.code,
+          token: session.token,
+          action: 'lobby.leave',
+          payload: {}
+        });
+      } catch (err) {
+        // 只有服务端明确拒绝（例如对局中不允许离开）才留下并提示；
+        // 身份失效、房间不存在或网络失败都直接回到首页，避免卡住。
+        if (err && err.status && err.code !== 'AUTH' && err.code !== 'NO_ROOM') {
+          ui.busy = false;
+          busyButtonStop();
+          sfx('error');
+          toast(err.message || '离开房间失败。', 'error');
+          return;
+        }
+      }
+      ui.busy = false;
+      busyButtonStop();
+      leaveLocal();
       return;
     }
     if (act === 'again') {
@@ -5965,6 +6318,24 @@
     $('#joinCode').addEventListener('input', () => {
       $('#joinCode').value = cleanRoomCode($('#joinCode').value);
     });
+    $$('[data-entry-access]').forEach((btn) => {
+      btn.addEventListener('click', () => setEntryAccess(btn.dataset.entryAccess));
+    });
+    const createPasswordInput = $('#createPassword');
+    if (createPasswordInput) {
+      createPasswordInput.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter') onCreate();
+      });
+    }
+    const pwdInput = $('#pwdInput');
+    if (pwdInput) {
+      pwdInput.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          submitPasswordJoin();
+        }
+      });
+    }
   }
 
   /* ------------------------------------------------------------------ */
@@ -6008,15 +6379,3 @@
 
   init();
 })();
-
-
-
-
-
-
-
-
-
-
-
-
