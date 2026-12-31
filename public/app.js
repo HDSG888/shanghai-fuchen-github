@@ -2536,7 +2536,7 @@
         ${nudgeButtonHTML()}
       </div>
       <div class="topbar-right">
-        ${isTrueSpectator() ? '<button class="btn btn-ghost btn-sm leave-room-btn" type="button" data-act="leave" title="离开房间">离开房间</button>' : ''}
+        ${(isTrueSpectator() || ended) ? '<button class="btn btn-ghost btn-sm leave-room-btn" type="button" data-act="leave" title="离开房间">离开房间</button>' : ''}
         <button class="icon-btn theme-trigger" type="button" data-act="theme" title="切换界面主题" aria-label="切换界面主题"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"></circle><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor" stroke="none"></path></svg></button>
         ${languageChip()}
         <button class="icon-btn help-btn" type="button" data-act="help" title="游戏规则" aria-label="游戏规则"><b>?</b></button>
@@ -3655,7 +3655,7 @@
       root.innerHTML = auctionPeekBar();
       return;
     }
-    if (decision && !(ui.manualModal && ['bank', 'player', 'due'].includes(ui.manualModal.type))) {
+    if (decision && (decision.type === 'gameover' || !(ui.manualModal && ['bank', 'player', 'due'].includes(ui.manualModal.type)))) {
       if (ui.manualModal) ui.manualModal = null;
       if (
         decision.type === 'card' &&
@@ -4394,8 +4394,8 @@
           </div>
         </div>`,
       foot: isHost
-        ? '<button class="btn btn-ghost" type="button" data-act="closeModal">查看棋盘</button><button class="btn btn-primary" type="button" data-act="again">再来一局</button>'
-        : '<button class="btn btn-ghost" type="button" data-act="closeModal">查看棋盘</button><button class="btn btn-primary" type="button" disabled>等待房主再开一局</button>'
+        ? '<button class="btn btn-ghost" type="button" data-act="closeModal">查看棋盘</button><button class="btn btn-ghost btn-leave-result" type="button" data-act="leave">离开房间</button><button class="btn btn-primary" type="button" data-act="again">再来一局</button>'
+        : '<button class="btn btn-ghost" type="button" data-act="closeModal">查看棋盘</button><button class="btn btn-ghost btn-leave-result" type="button" data-act="leave">离开房间</button>'
     });
   }
 
@@ -5639,8 +5639,11 @@
       return;
     }
     if (act === 'leave') {
-      const inGame = ui.state && ui.state.phase !== 'lobby';
-      const message = inGame ? '离开房间？你将退出观战。' : '离开房间？大厅中的位置将被释放。';
+      const endedNow = Boolean(ui.state && ui.state.game && ui.state.game.phase === 'ended');
+      const inGame = ui.state && ui.state.phase !== 'lobby' && !endedNow;
+      const message = endedNow
+        ? '离开房间？本局已结束，离开后回到首页。'
+        : inGame ? '离开房间？你将退出观战。' : '离开房间？大厅中的位置将被释放。';
       if (!window.confirm(message)) return;
       if (!ui.session) {
         leaveLocal();

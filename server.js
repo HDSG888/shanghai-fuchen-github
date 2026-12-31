@@ -1010,7 +1010,7 @@ async function handleLobbyAction(room, player, action, payload) {
       removeRoomIfEmpty(room);
       return;
     }
-    if (room.phase !== 'lobby') throw new HttpError(400, '游戏中不能直接离开，请完成本局。');
+    if (room.phase !== 'lobby' && room.phase !== 'ended') throw new HttpError(400, '游戏中不能直接离开，请完成本局。');
     removePlayerFromRoom(room, player.id);
     kickConnections(room, player.id, '你已离开房间。');
     room.updatedAt = Date.now();

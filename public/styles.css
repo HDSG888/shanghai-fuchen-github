@@ -6483,6 +6483,14 @@ html[data-theme="pine"] .room-card-lock { color: #f0cf8f; }
 }
 .room-card-actions .btn { padding: 0 12px; }
 
+/* 结算弹窗里的离开按钮 */
+.modal-foot .btn-leave-result {
+  color: #b3402f;
+  border-color: rgba(179, 64, 47, .32);
+  background: rgba(179, 64, 47, .08);
+}
+.modal-foot .btn-leave-result:hover:not(:disabled) { background: rgba(179, 64, 47, .16); }
+
 /* 房间较多时（最多 60 间）在面板内滚动，不把首页无限拉长 */
 .room-list {
   max-height: min(58vh, 560px);

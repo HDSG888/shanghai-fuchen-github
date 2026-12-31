@@ -174,3 +174,36 @@ test('等待中的房间排在已开局房间之前；已结束房间不再展�
     assert.equal(data.rooms.some((item) => item.code === playing.code), false, '已结束房间不应出现在列表');
   }
 });
+
+test('牌局结束后普通玩家可以离开房间，进行中仍然不能离开', async () => {
+  const created = await post('/api/create', { name: '结局房主' });
+  assert.equal(created.status, 200);
+  const { code, token: hostToken } = created.body;
+  const joined = await post('/api/join', { code, name: '结局玩家' });
+  assert.equal(joined.status, 200);
+  const { playerId, token: playerToken } = joined.body;
+  const room = app.rooms.get(code);
+  assert.ok(room);
+  assert.equal(room.players.filter((p) => !p.isSpectator).length, 2);
+
+  const hostReady = await post('/api/action', { code, token: hostToken, action: 'lobby.ready', payload: { ready: true } });
+  assert.equal(hostReady.status, 200);
+  const playerReady = await post('/api/action', { code, token: playerToken, action: 'lobby.ready', payload: { ready: true } });
+  assert.equal(playerReady.status, 200);
+  const started = await post('/api/action', { code, token: hostToken, action: 'lobby.start', payload: {} });
+  assert.equal(started.status, 200);
+  assert.equal(started.body.state.phase, 'playing');
+
+  const during = await post('/api/action', { code, token: playerToken, action: 'lobby.leave', payload: {} });
+  assert.equal(during.status, 400, '对局进行中普通玩家不能离开');
+  assert.equal(room.players.some((p) => p.id === playerId), true);
+
+  room.game.phase = 'ended';
+  room.phase = 'ended';
+  const after = await post('/api/action', { code, token: playerToken, action: 'lobby.leave', payload: {} });
+  assert.equal(after.status, 200, '牌局结束后普通玩家应能离开房间');
+  assert.equal(room.players.some((p) => p.id === playerId), false, '离开的玩家应从房间中移除');
+  assert.equal(room.players.some((p) => p.token === hostToken), true, '房主应留在房间内');
+  assert.equal(room.hostId, room.players[0].id);
+  assert.equal(app.rooms.has(code), true);
+});
