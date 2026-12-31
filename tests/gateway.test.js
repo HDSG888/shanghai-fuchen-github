@@ -12,7 +12,7 @@ process.env.HOST = '127.0.0.1';
 process.env.CLOUD_GAME_PORT = '39771'; // nothing listens here in this test
 process.env.CLOUD_LOG_DIR = path.join(os.tmpdir(), 'shanghai-fuchen-gateway-test-logs');
 process.env.CLOUD_KEY_FILE = path.join(os.tmpdir(), 'shanghai-fuchen-gateway-test-key.txt');
-fs.writeFileSync(process.env.CLOUD_KEY_FILE, 'HDSG888', 'utf8');
+fs.writeFileSync(process.env.CLOUD_KEY_FILE, 'TestKey-Only-9', 'utf8');
 const app = require('../cloud-relay.js');
 
 let base = '';
@@ -85,10 +85,10 @@ test('云端中转房最多同时 50 间；结束一间后可以再上线一间'
 });
 
 test('云端密钥：区分大小写，验证后下发 HttpOnly Cookie', async () => {
-  const wrong = await post('/api/cloud/unlock', { key: 'hdsg888' });
+  const wrong = await post('/api/cloud/unlock', { key: 'testkey-only-9' });
   assert.equal(wrong.status, 401);
   assert.equal(wrong.body.code, 'BAD_KEY');
-  const right = await post('/api/cloud/unlock', { key: 'HDSG888' });
+  const right = await post('/api/cloud/unlock', { key: 'TestKey-Only-9' });
   assert.equal(right.status, 200);
   const setCookie = right.headers.get('set-cookie') || '';
   assert.match(setCookie, /sfc_cloud=/);
@@ -105,14 +105,14 @@ test('云端密钥：区分大小写，验证后下发 HttpOnly Cookie', async (
 });
 
 test('更换密钥后旧 Cookie 立即失效', async () => {
-  const right = await post('/api/cloud/unlock', { key: 'HDSG888' });
+  const right = await post('/api/cloud/unlock', { key: 'TestKey-Only-9' });
   const cookie = (right.headers.get('set-cookie') || '').split(';')[0];
   fs.writeFileSync(process.env.CLOUD_KEY_FILE, 'NEWKEY-2026', 'utf8');
   const status = await (await fetch(base + '/api/cloud/status', { headers: { cookie } })).json();
   assert.equal(status.unlocked, false);
-  const old = await post('/api/cloud/unlock', { key: 'HDSG888' });
+  const old = await post('/api/cloud/unlock', { key: 'TestKey-Only-9' });
   assert.equal(old.status, 401);
   const fresh = await post('/api/cloud/unlock', { key: 'NEWKEY-2026' });
   assert.equal(fresh.status, 200);
-  fs.writeFileSync(process.env.CLOUD_KEY_FILE, 'HDSG888', 'utf8');
+  fs.writeFileSync(process.env.CLOUD_KEY_FILE, 'TestKey-Only-9', 'utf8');
 });

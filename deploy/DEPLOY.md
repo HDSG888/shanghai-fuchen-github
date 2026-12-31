@@ -35,7 +35,7 @@
 
 ```bash
 cd /opt/shanghai-fuchen
-printf '你的密钥（区分大小写，初始 HDSG888）' > cloud-key.txt
+printf '你的密钥（区分大小写，建议 16 位以上）' > cloud-key.txt
 chmod 600 cloud-key.txt
 
 cat > relay.env <<'EOF'
